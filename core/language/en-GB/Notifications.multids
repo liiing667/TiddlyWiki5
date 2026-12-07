@@ -2,5 +2,6 @@ title: $:/language/Notifications/
 
 Save/Done: Saved wiki
 Save/Starting: Starting to save wiki
+SyncConflict: Sync conflict: the tiddler ''<<title>>'' was changed on the server. Your changes have not been published; choose which version to publish.
 CopiedToClipboard/Succeeded: Copied to clipboard!
 CopiedToClipboard/Failed: Failed to copy to clipboard!

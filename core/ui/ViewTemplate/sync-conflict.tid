@@ -1,0 +1,15 @@
+title: $:/core/ui/ViewTemplate/sync-conflict
+tags: $:/tags/ViewTemplate
+
+\define open-conflict-modal()
+<$action-sendmessage $message="tm-modal" $param="$:/language/Modals/SyncConflict" conflictTitle=<<currentTiddler>>/>
+\end
+
+<$list filter="[<currentTiddler>addprefix[$:/state/syncer/conflict/]is[tiddler]]" variable="ignore">
+<div class="tc-sync-conflict-banner">
+This tiddler has been changed on the server; your unpublished changes conflict with the server version.
+<$button actions=<<open-conflict-modal>> >
+Review the conflict and choose a version to publish
+</$button>
+</div>
+</$list>

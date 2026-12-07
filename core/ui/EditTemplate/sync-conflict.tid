@@ -1,0 +1,15 @@
+title: $:/core/ui/EditTemplate/sync-conflict
+tags: $:/tags/EditTemplate
+
+\define open-conflict-modal()
+<$action-sendmessage $message="tm-modal" $param="$:/language/Modals/SyncConflict" conflictTitle={{{ [<currentTiddler>get[draft.of]] }}}/>
+\end
+
+<$list filter="[<currentTiddler>get[draft.of]addprefix[$:/state/syncer/conflict/]is[tiddler]]" variable="ignore">
+<div class="tc-sync-conflict-banner">
+This tiddler has been changed on the server since you started editing. Your changes have not been published yet.
+<$button actions=<<open-conflict-modal>> >
+Review the conflict and choose a version to publish
+</$button>
+</div>
+</$list>

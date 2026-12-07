@@ -21,6 +21,9 @@ Syncer.prototype.titleSyncPollingInterval = "$:/config/SyncPollingInterval";
 Syncer.prototype.titleSyncDisableLazyLoading = "$:/config/SyncDisableLazyLoading";
 Syncer.prototype.titleSavedNotification = "$:/language/Notifications/Save/Done";
 Syncer.prototype.titleSyncThrottleInterval = "$:/config/SyncThrottleInterval";
+Syncer.prototype.titleSyncConflictStatePrefix = "$:/state/syncer/conflict/";
+Syncer.prototype.titleSyncConflictModal = "$:/language/Modals/SyncConflict";
+Syncer.prototype.titleSyncConflictNotification = "$:/language/Notifications/SyncConflict";
 Syncer.prototype.taskTimerInterval = 0.25 * 1000; // Interval for sync timer
 Syncer.prototype.throttleInterval = 1 * 1000; // Defer saving tiddlers if they've changed in the last 1s...
 Syncer.prototype.errorRetryInterval = 5 * 1000; // Interval to retry after an error
@@ -128,6 +131,13 @@ function Syncer(options) {
 		});
 		$tw.rootWidget.addEventListener("tm-server-refresh",function() {
 			self.handleRefreshEvent();
+		});
+		$tw.rootWidget.addEventListener("tm-resolve-sync-conflict",function(event) {
+			var title = event.param || (event.paramObject && event.paramObject.title),
+				resolution = event.paramObject && event.paramObject.resolution;
+			if(title) {
+				self.resolveConflict(title,resolution);
+			}
 		});
 		$tw.rootWidget.addEventListener("tm-copy-syncer-logs-to-clipboard",function() {
 			$tw.utils.copyToClipboard($tw.utils.getSystemInfo() + "\n\nLog:\n" + self.logger.getBuffer());
@@ -290,6 +300,115 @@ Syncer.prototype.getStatus = function(callback) {
 	} else {
 		callback(null,true,"UNAUTHENTICATED");
 	}
+};
+
+/*
+Return the title of the state tiddler that keeps the server copy of a
+conflicted tiddler. The $:/state/ prefix keeps it out of the sync filter,
+so it can never be pushed back to the server
+*/
+Syncer.prototype.getConflictStateTitle = function(title) {
+	return this.titleSyncConflictStatePrefix + title;
+};
+
+/*
+Record a save conflict for a tiddler: keep the server version safe, pause
+automatic saving of the tiddler, and prompt the user to choose which
+version to publish
+*/
+Syncer.prototype.handleSaveConflict = function(title,conflictError) {
+	// Mark the tiddler as conflicted so that the save is not retried
+	// automatically (a retry would eventually overwrite the newer server
+	// version once the connection is restored)
+	var tiddlerInfo = this.tiddlerInfo[title] = this.tiddlerInfo[title] || {
+		changeCount: 0
+	};
+	tiddlerInfo.conflict = true;
+	// Save the server version where it can't be lost
+	if(conflictError && conflictError.serverTiddlerFields) {
+		var serverFields = $tw.utils.extend({},conflictError.serverTiddlerFields);
+		serverFields.title = this.getConflictStateTitle(title);
+		serverFields["conflict.title"] = title;
+		this.wiki.addTiddler(new $tw.Tiddler(serverFields));
+	}
+	this.logger.log("Sync conflict detected for tiddler:",title);
+	// Prompt the user to choose which version to publish
+	if($tw.browser && !this.disableUI) {
+		$tw.notifier.display(this.titleSyncConflictNotification,{variables: {title: title}});
+		$tw.rootWidget.dispatchEvent({
+			type: "tm-modal",
+			param: this.titleSyncConflictModal,
+			paramObject: {conflictTitle: title}
+		});
+	}
+	// Update the dirty status: a conflicted tiddler still has unpublished changes
+	this.updateDirtyStatus();
+};
+
+/*
+Save a copy of one side of a conflict so that it remains recoverable even
+after the other side has been published
+*/
+Syncer.prototype.backupConflictVersion = function(title,fields,role) {
+	var backupFields = $tw.utils.extend({},fields);
+	delete backupFields.revision;
+	delete backupFields["conflict.title"];
+	delete backupFields["draft.of"];
+	delete backupFields["draft.title"];
+	backupFields.title = this.wiki.generateNewTitle(title + " (conflict backup)");
+	this.wiki.addTiddler(new $tw.Tiddler(backupFields,this.wiki.getModificationFields()));
+	this.logger.log("Backed up " + role + " version of conflicted tiddler to:",backupFields.title);
+};
+
+/*
+Resolve a sync conflict. The resolution is one of:
+* "mine": publish the local version, overwriting the server version
+* "theirs": publish the server version, discarding the local changes
+* "cancel": keep both versions and leave the conflict in place
+When publishing, the version that is not published is kept in a backup
+tiddler so that both versions remain recoverable
+*/
+Syncer.prototype.resolveConflict = function(title,resolution) {
+	var tiddlerInfo = this.tiddlerInfo[title];
+	if(!tiddlerInfo || !tiddlerInfo.conflict) {
+		return;
+	}
+	var conflictStateTitle = this.getConflictStateTitle(title),
+		serverTiddler = this.wiki.getTiddler(conflictStateTitle);
+	if(resolution === "mine" || resolution === "theirs") {
+		// Back up the version that is not being published
+		if(resolution === "mine") {
+			if(serverTiddler) {
+				this.backupConflictVersion(title,serverTiddler.fields,"server");
+			}
+			// Rebase our save onto the revision we just saw on the server so
+			// that the conditional save succeeds
+			if(serverTiddler) {
+				tiddlerInfo.revision = serverTiddler.fields.revision;
+			}
+			delete tiddlerInfo.conflict;
+		} else {
+			var localTiddler = this.wiki.getTiddler(title);
+			if(localTiddler) {
+				this.backupConflictVersion(title,localTiddler.fields,"local");
+			}
+			// Adopt the server version
+			if(serverTiddler) {
+				var serverFields = $tw.utils.extend({},serverTiddler.fields);
+				delete serverFields["conflict.title"];
+				serverFields.title = title;
+				this.storeTiddler(serverFields);
+			}
+			delete this.tiddlerInfo[title].conflict;
+		}
+		// Clear the conflict state and resume syncing
+		this.wiki.deleteTiddler(conflictStateTitle);
+		this.updateDirtyStatus();
+		this.processTaskQueue();
+	}
+	// "cancel" (and anything else): keep both versions. The conflict state
+	// tiddler keeps the server copy safe, the local tiddler is untouched,
+	// and automatic saving of this tiddler stays paused
 };
 
 /*
@@ -485,6 +604,11 @@ Syncer.prototype.chooseNextTask = function() {
 		var title = titles[index],
 			tiddler = this.wiki.tiddlerExists(title) && this.wiki.getTiddler(title),
 			tiddlerInfo = this.tiddlerInfo[title];
+		// Tiddlers with an unresolved conflict are not saved automatically;
+		// the user must explicitly choose which version to publish
+		if(tiddlerInfo && tiddlerInfo.conflict) {
+			continue;
+		}
 		if(tiddler) {
 			// If the tiddler is not known on the server, or has been modified locally no more recently than the threshold then it needs to be saved to the server
 			var hasChanged = !tiddlerInfo || this.wiki.getChangeCount(title) > tiddlerInfo.changeCount,
@@ -541,6 +665,12 @@ SaveTiddlerTask.prototype.run = function(callback) {
 		this.syncer.syncadaptor.saveTiddler(tiddler,function(err,adaptorInfo,revision) {
 			// If there's an error, exit without changing any internal state
 			if(err) {
+				// Conflicts are not ordinary errors: the syncer keeps both
+				// versions and pauses saving until the user resolves them
+				if(err.isSyncConflict) {
+					self.syncer.handleSaveConflict(self.title,err);
+					return callback(null);
+				}
 				return callback(err);
 			}
 			// Adjust the info stored about this tiddler
@@ -605,6 +735,11 @@ LoadTiddlerTask.prototype.run = function(callback) {
 		if(err) {
 			return callback(err);
 		}
+		// Don't overwrite a tiddler that has an unresolved conflict
+		var tiddlerInfo = self.syncer.tiddlerInfo[self.title];
+		if(tiddlerInfo && tiddlerInfo.conflict) {
+			return callback(null);
+		}
 		// Update the info stored about this tiddler
 		if(tiddlerFields) {
 			self.syncer.storeTiddler(tiddlerFields);
@@ -639,7 +774,10 @@ SyncFromServerTask.prototype.run = function(callback) {
 			}
 			if(updates) {
 				$tw.utils.each(updates.modifications,function(title) {
-					self.syncer.titlesToBeLoaded[title] = true;
+					var tiddlerInfo = self.syncer.tiddlerInfo[title];
+					if(!tiddlerInfo || !tiddlerInfo.conflict) {
+						self.syncer.titlesToBeLoaded[title] = true;
+					}
 				});
 				$tw.utils.each(updates.deletions,function(title) {
 					if(syncSystemFromServer || !self.syncer.wiki.isSystemTiddler(title)) {
@@ -671,6 +809,11 @@ SyncFromServerTask.prototype.run = function(callback) {
 					indexInPreviousTitles = previousTitles.indexOf(tiddlerFields.title);
 				if(indexInPreviousTitles !== -1) {
 					previousTitles.splice(indexInPreviousTitles,1);
+				}
+				// Don't touch tiddlers with an unresolved conflict; the user
+				// chooses which version to publish
+				if(tiddlerInfo && tiddlerInfo.conflict) {
+					continue;
 				}
 				// Ignore the incoming tiddler if it's the same as the revision we've already got
 				if(currRevision !== incomingRevision) {

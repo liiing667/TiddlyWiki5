@@ -36,6 +36,7 @@ Error/FormatFilterOperator: Filter Error: Unknown suffix for the 'format' filter
 Error/LoadingPluginLibrary: Error loading plugin library
 Error/NetworkErrorAlert: `<h2>''Network Error''</h2>It looks like the connection to the server has been lost. This may indicate a problem with your network connection. Please attempt to restore network connectivity before continuing.<br><br>''Any unsaved changes will be automatically synchronised when connectivity is restored''.`
 Error/PutEditConflict: File changed on server
+Error/SyncConflict: The tiddler was changed on the server since you started editing
 Error/PutForbidden: Permission denied
 Error/PutUnauthorized: Authentication required
 Error/RecursiveTransclusion: Recursive transclusion error in transclude widget

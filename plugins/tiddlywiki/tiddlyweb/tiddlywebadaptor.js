@@ -205,15 +205,37 @@ TiddlyWebAdaptor.prototype.saveTiddler = function(tiddler,callback,options) {
 	if(this.isReadOnly) {
 		return callback(null);
 	}
+	var data = JSON.parse(this.convertTiddlerToTiddlyWebFormat(tiddler));
+	// Include the revision of the server tiddler that this save is based on, so
+	// that the server can reject the save if someone else has saved in the
+	// meantime. If we don't know the server revision (eg a brand new tiddler)
+	// then the save is unconditional
+	var tiddlerInfo = options && options.tiddlerInfo;
+	if(tiddlerInfo && tiddlerInfo.revision !== undefined && tiddlerInfo.revision !== null) {
+		data.revision = tiddlerInfo.revision;
+	}
 	$tw.utils.httpRequest({
 		url: this.host + "recipes/" + encodeURIComponent(this.recipe) + "/tiddlers/" + encodeURIComponent(tiddler.fields.title),
 		type: "PUT",
 		headers: {
 			"Content-type": "application/json"
 		},
-		data: this.convertTiddlerToTiddlyWebFormat(tiddler),
+		data: JSON.stringify(data),
 		callback: function(err,data,request) {
 			if(err) {
+				if(request && request.status === 412) {
+					// The server rejected the save because the tiddler has
+					// changed on the server since we last saw it. Package up
+					// the current server version so the syncer can offer a
+					// conflict resolution choice to the user
+					var conflictError = new Error($tw.language.getString("Error/SyncConflict") || "Sync conflict");
+					conflictError.isSyncConflict = true;
+					var serverFields = $tw.utils.parseJSONSafe(data,null);
+					if(serverFields) {
+						conflictError.serverTiddlerFields = self.convertTiddlerFromTiddlyWebFormat(serverFields);
+					}
+					return callback(conflictError);
+				}
 				return callback(err);
 			}
 			//If Browser-Storage plugin is present, remove tiddler from local storage after successful sync to the server
