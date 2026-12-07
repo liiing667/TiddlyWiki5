@@ -1,0 +1,23 @@
+title: $:/language/Help/export-reading-package
+type: text/vnd.tiddlywiki
+
+Export a selected tiddler and the tiddlers/resources reached from its actual references as a self-contained offline reading package.
+
+```
+--export-reading-package title="Selected Tiddler" out="/path/to/package" resume=yes
+```
+
+Named parameters:
+
+* `title` — required selected tiddler title; comma-separated titles are allowed.
+* `out` — package directory; defaults to the wiki output directory/reading-package.
+* `resume` — continue an interrupted package using `.part` files and build state.
+* `slowChunkBytes` and `slowChunkMs` — optional chunked-read demonstration controls.
+
+The package contains `index.html`, `reimport.html`, `tiddlers.json`, `manifest.json`, `README.md` and `files/`. Links and resource URLs are rewritten to package-relative paths. Private tiddlers, drafts and credential fields or titles are excluded from the exported closure.
+
+Example:
+
+```
+tiddlywiki mywiki --export-reading-package title="My Article" out="./article-package" resume=yes
+```

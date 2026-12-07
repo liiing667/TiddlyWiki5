@@ -58,6 +58,15 @@ ImageWidget.prototype.render = function(parent,nextSibling) {
 				_canonical_uri = tiddler.fields._canonical_uri,
 				typeInfo = $tw.config.contentTypeInfo[type] || {},
 				deserializerType = typeInfo.deserializerType || type;
+				// Canonical URIs are external sources too. Export templates use
+				// tv-get-export-image-link to rewrite them to packaged/relative
+				// links; previously this branch bypassed that variable.
+				var getExportImageLink = function(uri) {
+					return self.getVariable("tv-get-export-image-link",{
+						params: [{name: "src",value: uri}],
+						defaultValue: uri
+					});
+				};
 			// If the tiddler has body text then it doesn't need to be lazily loaded
 			if(text) {
 				// Render the appropriate element for the image type by looking up the encoding in the content type info
@@ -76,13 +85,13 @@ ImageWidget.prototype.render = function(parent,nextSibling) {
 				switch(deserializerType) {
 					case "application/pdf":
 						tag = "embed";
-						src = _canonical_uri;
+							src = getExportImageLink(_canonical_uri);
 						break;
 					case "image/svg+xml":
-						src = _canonical_uri;
+							src = getExportImageLink(_canonical_uri);
 						break;
 					default:
-						src = _canonical_uri;
+							src = getExportImageLink(_canonical_uri);
 						break;
 				}
 			} else {

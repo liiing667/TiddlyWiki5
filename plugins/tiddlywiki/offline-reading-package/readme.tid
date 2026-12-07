@@ -1,0 +1,85 @@
+title: $:/plugins/tiddlywiki/offline-reading-package/readme
+type: text/vnd.tiddlywiki
+
+! Offline Reading Package
+
+This plugin adds a command that exports a selected TiddlyWiki material as a
+self-contained reading package. It closes the gaps in ordinary single-tiddler
+export:
+
+* referenced attachment and image tiddlers are collected from the actual
+  reference closure rather than exporting only the selected title;
+* images whose `_canonical_uri` points to an external server are downloaded
+  into `files/` and rewritten to package-relative paths;
+* WikiText links, image sources, external links, transclusions and literal
+  widget attributes are considered;
+* HTTP/HTTPS resources support resumable downloads with partial files and
+  `Range` requests; local `file://` resources use the same resumable chunk
+  reader;
+* the generated `index.html` is a dependency-free offline reader with a
+  re-import audit entry;
+* `tiddlers.json` can be imported back into TiddlyWiki;
+* private tiddlers, drafts, credential fields/titles and unrelated remote
+  credentials are excluded from the closure and package scan.
+
+! Command line usage
+
+From the TiddlyWiki repository or an installed checkout:
+
+If the target wiki's `tiddlywiki.info` does not list this plugin, pass the
+plugin folder before the wiki path:
+
+```
+node tiddlywiki.js +plugins/tiddlywiki/offline-reading-package path/to/wiki-folder \
+  --export-reading-package \
+  title="Selected Tiddler Title" \
+  out="/path/to/reading-package" \
+  resume=yes
+```
+
+If the plugin is already listed in the wiki's `tiddlywiki.info`, use:
+
+```
+node tiddlywiki.js path/to/wiki-folder \
+  --export-reading-package \
+  title="Selected Tiddler Title" \
+  out="/path/to/reading-package" \
+  resume=yes
+```
+
+Multiple selected titles can be supplied as a comma-separated `title` value.
+If an export is interrupted, rerun the same command with the same `out` and
+`resume=yes`. Completed assets are verified by SHA-256; incomplete `.part`
+files are continued when the source supports ranges or chunked file reads.
+
+! Package layout
+
+* `index.html` — offline reading page and re-import verification panel.
+* `reimport.html` — explicit entry that opens the reader at the re-import
+  check.
+* `tiddlers.json` — TiddlyWiki importable selected closure with rewritten
+  links.
+* `manifest.json` — package metadata, asset hashes and verification result.
+* `files/` — collected images, documents and safe placeholder resources.
+* `README.md` — short package instructions.
+
+! Verification
+
+The repository includes a reproducible end-to-end demonstration:
+
+```
+npm run demo:offline-package
+```
+
+It creates a fixture wiki containing one root note that references a canonical
+PNG image and a PDF document, plus private/draft/credential traps. The runner
+interrupts the first resource read with `SIGKILL`, resumes the same output
+directory, opens the generated reader in a DOM test, clicks the document
+reference and re-import audit, then imports `tiddlers.json` into a fresh
+TiddlyWiki folder and renders the imported tiddlers. Evidence is written to
+`artifacts/offline-reading-demo/VERIFICATION.md` and
+`artifacts/offline-reading-demo/demo-results.json`.
+
+A small zero-dependency HTTP origin server with Range and slow-stream support
+is available at `scripts/offline-reading-origin-server.mjs` for network-enabled
+manual testing of the HTTP resume path.

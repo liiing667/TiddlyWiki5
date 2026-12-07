@@ -1,0 +1,272 @@
+title: $:/plugins/tiddlywiki/offline-reading-package/reader/reader-app.js
+type: application/javascript
+tags: $:/tags/OfflineReadingPackage
+
+(function() {
+	"use strict";
+
+	var dataNode = document.getElementById("reading-package-data");
+	var data = JSON.parse(dataNode.textContent || "{}");
+	var core = window.ReadingPackageCore;
+	var titles = (data.tiddlers || []).map(function(t) { return t.title; }).filter(Boolean);
+	var rootTitle = data.selectedTitles && data.selectedTitles[0] || titles[0];
+	var resourceEvents = [];
+
+	function $(selector,root) { return (root || document).querySelector(selector); }
+	function $all(selector,root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); }
+
+	function toast(message) {
+		var node = $("#orp-toast");
+		if(!node) { return; }
+		node.textContent = message;
+		node.classList.add("show");
+		clearTimeout(toast.timer);
+		toast.timer = setTimeout(function() { node.classList.remove("show"); }, 2600);
+	}
+
+	function titleFromHash() {
+		var hash = window.location.hash || "";
+		if(hash.charAt(0) === "#") {
+			try { return decodeURIComponent(hash.slice(1)); } catch(e) { return hash.slice(1); }
+		}
+		return "";
+	}
+
+	function showTitle(title,options) {
+		options = options || {};
+		if(!title) { title = rootTitle; }
+		var section = document.querySelector('[data-tiddler-section][data-title="' + cssEscape(title) + '"]');
+		if(!section) {
+			toast("包内没有该页面：" + title);
+			return false;
+		}
+		$all("[data-tiddler-section]").forEach(function(node) {
+			node.hidden = node.getAttribute("data-title") !== title;
+		});
+		$all("#tiddler-nav [data-title-link]").forEach(function(button) {
+			button.classList.toggle("active",button.getAttribute("data-title-link") === title);
+		});
+		if(options.updateHash !== false && titleFromHash() !== title) {
+			window.location.hash = encodeURIComponent(title);
+		}
+		window.scrollTo({top:0,behavior:"instant"});
+		return true;
+	}
+
+	function cssEscape(value) {
+		if(window.CSS && CSS.escape) { return CSS.escape(value); }
+		return String(value).replace(/(["\\])/g,"\\$1");
+	}
+
+	function renderNavigation() {
+		var nav = $("#tiddler-nav");
+		nav.innerHTML = "";
+		(data.tiddlers || []).forEach(function(tiddler) {
+			var button = document.createElement("button");
+			button.type = "button";
+			button.className = "orp-nav-item";
+			button.setAttribute("data-title-link",tiddler.title);
+			button.textContent = tiddler.title;
+			button.addEventListener("click",function() { showTitle(tiddler.title); });
+			nav.appendChild(button);
+		});
+	}
+
+	function renderAssets() {
+		var list = $("#asset-list");
+		list.innerHTML = "";
+		(data.assets || []).forEach(function(asset) {
+			var li = document.createElement("li");
+			var link = document.createElement("a");
+			link.href = asset.path;
+			link.target = "_blank";
+			link.rel = "noopener";
+			link.textContent = asset.path;
+			link.addEventListener("click",function() {
+				resourceEvents.push({type:"open-asset",path:asset.path,at:new Date().toISOString()});
+				toast("正在打开包内资源：" + asset.path);
+			});
+			var meta = document.createElement("span");
+			meta.className = "orp-asset-meta";
+			meta.textContent = [asset.mediaType || "application/octet-stream",formatBytes(asset.bytes),asset.sha256 ? asset.sha256.slice(0,12) : ""].filter(Boolean).join(" · ");
+			var status = document.createElement("span");
+			status.className = "orp-asset-meta";
+			status.setAttribute("data-asset-status",asset.id || asset.path);
+			status.textContent = asset.status === "complete" ? "✓ 已校验收录" : "状态：" + asset.status;
+			li.appendChild(link);
+			li.appendChild(meta);
+			li.appendChild(status);
+			list.appendChild(li);
+		});
+	}
+
+	function formatBytes(bytes) {
+		var value = Number(bytes) || 0;
+		var units = ["B","KiB","MiB","GiB"];
+		var index = 0;
+		while(value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
+		return value.toFixed(index ? 1 : 0) + " " + units[index];
+	}
+
+	function renderMeta(report) {
+		var meta = $("#package-meta");
+		var createdAt = data.createdAt ? new Date(data.createdAt).toLocaleString() : "未记录时间";
+		meta.textContent = (data.packageId || data.id || "reading-package") + " · " + createdAt + " · " + titles.length + " 篇资料 · " + (data.assets || []).length + " 个资源";
+		var badge = $("#integrity-badge");
+		if(report && report.ok) {
+			badge.className = "orp-badge ok";
+			badge.textContent = "✓ 引用与资源核对通过";
+		} else if(report) {
+			badge.className = "orp-badge bad";
+			badge.textContent = "✗ 发现 " + report.issues.length + " 个问题";
+		}
+	}
+
+	function renderReport(report) {
+		var pre = $("#reimport-report");
+		if(!report) { pre.textContent = "尚未运行核对。"; return; }
+		var lines = [];
+		lines.push((report.ok ? "PASS" : "FAIL") + " · " + report.summary.passedCount + "/" + report.summary.checkCount + " 项检查通过");
+		lines.push("");
+		report.checks.forEach(function(check) {
+			lines.push((check.ok ? "[PASS] " : "[FAIL] ") + check.name + (check.details ? " — " + check.details : ""));
+		});
+		pre.textContent = lines.join("\n");
+		pre.className = "orp-report " + (report.ok ? "orp-check-ok" : "orp-check-bad");
+	}
+
+	function runCheck(packageData) {
+		var report = core.verifyPackageData(packageData || data);
+		renderReport(report);
+		renderMeta(report);
+		window.__ORP_LAST_REPORT__ = report;
+		return report;
+	}
+
+	function openDialog() {
+		var dialog = $("#reimport-dialog");
+		dialog.hidden = false;
+		runCheck(data);
+		setTimeout(function() { $("#run-reimport-check").focus(); },0);
+	}
+	function closeDialog() { $("#reimport-dialog").hidden = true; }
+
+	function installGlobalLinkHandling() {
+		document.addEventListener("click",function(event) {
+			var anchor = event.target.closest ? event.target.closest("a") : null;
+			if(!anchor) { return; }
+			var href = anchor.getAttribute("href") || "";
+			if(href.charAt(0) === "#" && href.length > 1) {
+				var title;
+				try { title = decodeURIComponent(href.slice(1)); } catch(e) { title = href.slice(1); }
+				if(titles.indexOf(title) !== -1 || title === core.NOTICE_TITLE || title === core.UNRESOLVED_TITLE) {
+					event.preventDefault();
+					showTitle(title);
+				}
+			} else if(/^(?:\.\.\/|\.\/)?(?:files|assets)\//.test(href)) {
+				resourceEvents.push({type:"click-package-resource",path:href,at:new Date().toISOString()});
+			}
+		});
+		window.addEventListener("hashchange",function() {
+			var title = titleFromHash();
+			if(title && titles.indexOf(title) !== -1) { showTitle(title,{updateHash:false}); }
+		});
+	}
+
+	function installResourceLoadMonitoring() {
+		$all("img,iframe,embed,video,audio").forEach(function(node) {
+			var src = node.getAttribute("src") || node.getAttribute("data-src") || "";
+			if(!src) { return; }
+			node.addEventListener("load",function() {
+				resourceEvents.push({type:"resource-load",tag:node.tagName.toLowerCase(),src:src,at:new Date().toISOString()});
+			});
+			node.addEventListener("error",function() {
+				resourceEvents.push({type:"resource-error",tag:node.tagName.toLowerCase(),src:src,at:new Date().toISOString()});
+			});
+		});
+	}
+
+	function installDownload() {
+		var link = $("#download-json");
+		try {
+			var blob = new Blob([JSON.stringify(data.tiddlers || [],"",2)],{type:"application/json"});
+			link.href = URL.createObjectURL(blob);
+			link.download = (data.packageId || "reading-package") + ".tiddlers.json";
+		} catch(e) {
+			link.href = "tiddlers.json";
+		}
+	}
+
+	function installDialog() {
+		$("#reimport-open").addEventListener("click",openDialog);
+		$("#close-reimport").addEventListener("click",closeDialog);
+		$("#reimport-dialog").addEventListener("click",function(event) {
+			if(event.target === this) { closeDialog(); }
+		});
+		document.addEventListener("keydown",function(event) {
+			if(event.key === "Escape" && !$("#reimport-dialog").hidden) { closeDialog(); }
+		});
+		$("#run-reimport-check").addEventListener("click",function() {
+			var report = runCheck(data);
+			toast(report.ok ? "重新导入核对通过：引用和正文均只依赖包内对象" : "核对发现问题，请查看报告");
+		});
+		$("#reimport-file").addEventListener("change",function(event) {
+			var file = event.target.files && event.target.files[0];
+			if(!file) { return; }
+			var reader = new FileReader();
+			reader.onload = function() {
+				try {
+					var imported = JSON.parse(String(reader.result));
+					var tiddlers = Array.isArray(imported) ? imported : (imported.tiddlers || []);
+					var report = runCheck({
+						format:core.PACKAGE_FORMAT,
+						selectedTitles:data.selectedTitles,
+						tiddlers:tiddlers,
+						assets:data.assets
+					});
+					toast(report.ok ? "已重新解析所选 JSON，核对通过" : "所选 JSON 核对未通过");
+				} catch(e) {
+					$("#reimport-report").textContent = "无法解析 JSON：" + e.message;
+				}
+			};
+			reader.readAsText(file);
+		});
+	}
+
+	function init() {
+		if(!core) {
+			$("#package-meta").textContent = "阅读包核心脚本未能加载";
+			return;
+		}
+		renderNavigation();
+		renderAssets();
+		installGlobalLinkHandling();
+		installResourceLoadMonitoring();
+		installDownload();
+		installDialog();
+		var initial = titleFromHash();
+		showTitle(initial && titles.indexOf(initial) !== -1 ? initial : rootTitle,{updateHash:false});
+		var report = runCheck(data);
+		if(window.location.hash === "#reimport") {
+			openDialog();
+		}
+		window.__ORP_READER__ = {
+			data:data,
+			report:report,
+			resourceEvents:resourceEvents,
+			showTitle:showTitle,
+			runCheck:runCheck,
+			openReimport:openDialog,
+			closeReimport:closeDialog
+		};
+		if(report.ok) {
+			setTimeout(function() { toast("离线阅读包已就绪：资源与重新导入核对通过"); },350);
+		}
+	}
+
+	if(document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded",init);
+	} else {
+		init();
+	}
+})();

@@ -1,0 +1,10 @@
+{
+	"title": "$:/plugins/tiddlywiki/offline-reading-package",
+	"name": "Offline Reading Package",
+	"description": "Collects selected tiddlers and their actual references into a resumable, self-contained reading package with link rewriting and re-import verification.",
+	"author": "Codex",
+	"version": "0.1.0",
+	"plugin-type": "plugin",
+	"list": "readme",
+	"stability": "STABILITY_1_EXPERIMENTAL"
+}

@@ -37,6 +37,8 @@
   "scripts": {
     "dev": "node ./tiddlywiki.js ./editions/tw5.com-server --listen",
     "test": "node ./tiddlywiki.js ./editions/test --verbose --version --build index",
+    "test:offline-package": "node ./tiddlywiki.js ./editions/test --test 'spec=Offline reading package core'",
+    "demo:offline-package": "node scripts/run-offline-package-demo.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:check": "eslint . --fix-dry-run"

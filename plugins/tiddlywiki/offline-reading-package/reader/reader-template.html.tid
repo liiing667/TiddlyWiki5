@@ -1,0 +1,62 @@
+title: $:/plugins/tiddlywiki/offline-reading-package/reader-template.html
+type: text/html
+tags: $:/tags/OfflineReadingPackage
+
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>自包含离线阅读包</title>
+<style>
+:root{--orp-bg:#f6f7f9;--orp-panel:#fff;--orp-text:#1f2933;--orp-muted:#667085;--orp-border:#d9dee7;--orp-accent:#1d4ed8;--orp-accent-soft:#e8efff;--orp-ok:#067647;--orp-ok-soft:#e7f6ec;--orp-warn:#b54708;--orp-warn-soft:#fef3e2;--orp-error:#b42318;--orp-error-soft:#fee4e2}
+@media (prefers-color-scheme: dark){:root{--orp-bg:#111827;--orp-panel:#1b2433;--orp-text:#e5e7eb;--orp-muted:#9aa4b2;--orp-border:#334155;--orp-accent:#93c5fd;--orp-accent-soft:#1e3a5f;--orp-ok:#6ce3a1;--orp-ok-soft:#10331f;--orp-warn:#fdb022;--orp-warn-soft:#3a2708;--orp-error:#fda29b;--orp-error-soft:#3b1210}}
+*{box-sizing:border-box}body{margin:0;background:var(--orp-bg);color:var(--orp-text);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}a{color:var(--orp-accent)}button,.orp-button{font:inherit;border:1px solid var(--orp-border);background:var(--orp-panel);color:var(--orp-text);border-radius:8px;padding:8px 12px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}button:hover,.orp-button:hover{border-color:var(--orp-accent);color:var(--orp-accent)}button.primary{background:var(--orp-accent);border-color:var(--orp-accent);color:#fff}header.orp-header{position:sticky;top:0;z-index:10;display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px 22px;background:color-mix(in srgb,var(--orp-panel) 94%,transparent);border-bottom:1px solid var(--orp-border);backdrop-filter:blur(8px)}header h1{font-size:20px;margin:0 0 2px}.orp-meta{color:var(--orp-muted);font-size:12.5px}.orp-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:18px;max-width:1440px;margin:0 auto;padding:18px 22px 48px}.orp-sidebar{position:sticky;top:82px;align-self:start;max-height:calc(100vh - 100px);overflow:auto;background:var(--orp-panel);border:1px solid var(--orp-border);border-radius:12px;padding:14px}.orp-sidebar h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--orp-muted);margin:14px 0 8px}.orp-sidebar h2:first-child{margin-top:0}.orp-nav{display:flex;flex-direction:column;gap:4px}.orp-nav button{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;padding:7px 9px;text-align:left;line-height:1.35}.orp-nav button.active{background:var(--orp-accent-soft);color:var(--orp-accent);font-weight:650}.orp-asset-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.orp-asset-list li{border:1px solid var(--orp-border);border-radius:9px;padding:8px;font-size:12.5px;overflow-wrap:anywhere}.orp-asset-list a{font-weight:600}.orp-asset-list .orp-asset-meta{display:block;color:var(--orp-muted);margin-top:3px}.orp-badge{margin-top:14px;border-radius:999px;padding:7px 10px;text-align:center;font-size:12.5px;font-weight:700;background:var(--orp-warn-soft);color:var(--orp-warn)}.orp-badge.ok{background:var(--orp-ok-soft);color:var(--orp-ok)}.orp-badge.bad{background:var(--orp-error-soft);color:var(--orp-error)}.orp-main{min-width:0;background:var(--orp-panel);border:1px solid var(--orp-border);border-radius:14px;padding:28px 34px;box-shadow:0 8px 30px rgba(15,23,42,.06)}[data-tiddler-section][hidden]{display:none!important}.orp-tiddler h1,.orp-tiddler h2,.orp-tiddler h3{line-height:1.25}.orp-tiddler img{max-width:100%;height:auto;border:1px solid var(--orp-border);border-radius:10px;background:#fff}.orp-tiddler iframe,.orp-tiddler embed{width:100%;min-height:70vh;border:1px solid var(--orp-border);border-radius:10px;background:#fff}.orp-tiddler table{border-collapse:collapse;max-width:100%;display:block;overflow:auto}.orp-tiddler th,.orp-tiddler td{border:1px solid var(--orp-border);padding:6px 10px}.orp-tiddler code{background:var(--orp-bg);border:1px solid var(--orp-border);border-radius:5px;padding:1px 5px}.orp-resource-preview{margin-top:18px}.orp-dialog{position:fixed;inset:0;z-index:50;background:rgba(2,6,23,.55);display:grid;place-items:center;padding:20px}.orp-dialog[hidden]{display:none}.orp-dialog-card{width:min(820px,100%);max-height:88vh;overflow:auto;background:var(--orp-panel);border:1px solid var(--orp-border);border-radius:16px;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.35)}.orp-dialog h2{margin-top:0}.orp-dialog-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.orp-report{white-space:pre-wrap;word-break:break-word;background:var(--orp-bg);border:1px solid var(--orp-border);border-radius:10px;padding:14px;max-height:42vh;overflow:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.orp-check-ok{color:var(--orp-ok);font-weight:700}.orp-check-bad{color:var(--orp-error);font-weight:700}.orp-note{color:var(--orp-muted);font-size:13px}.orp-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}.orp-toast.show{opacity:.96}@media (max-width:900px){.orp-layout{grid-template-columns:1fr}.orp-sidebar{position:static;max-height:none}.orp-main{padding:20px 16px}header.orp-header{padding:12px 14px}}
+</style>
+</head>
+<body>
+<header class="orp-header">
+	<div>
+		<h1>自包含离线阅读包</h1>
+		<div id="package-meta" class="orp-meta">正在读取包清单…</div>
+	</div>
+	<div class="orp-header-actions">
+		<button id="reimport-open" class="primary" type="button">重新导入入口核对</button>
+		<a id="download-json" class="orp-button" href="#" download="reading-package.tiddlers.json">下载 tiddlers.json</a>
+	</div>
+</header>
+<div class="orp-layout">
+	<aside class="orp-sidebar" aria-label="包内导航">
+		<h2>收录资料</h2>
+		<nav id="tiddler-nav" class="orp-nav"></nav>
+		<h2>已收录资源</h2>
+		<ul id="asset-list" class="orp-asset-list"></ul>
+		<div id="integrity-badge" class="orp-badge" role="status">引用核对中…</div>
+		<p class="orp-note">所有正文、链接和资源均来自本包；不需要原服务器、登录态或远端凭据。</p>
+	</aside>
+	<main class="orp-main">
+		<div id="reader-sections">__SECTIONS_HTML__</div>
+		<div id="resource-preview" class="orp-resource-preview" aria-live="polite"></div>
+	</main>
+</div>
+<div id="reimport-dialog" class="orp-dialog" hidden>
+	<div class="orp-dialog-card" role="dialog" aria-modal="true" aria-labelledby="reimport-title">
+		<h2 id="reimport-title">重新导入入口与引用核对</h2>
+		<p class="orp-note">此入口按 TiddlyWiki 导入数据格式重新解析包内 <code>tiddlers.json</code>，并检查正文引用、内部标题和资源路径是否全部指向已收录对象。也可以把同目录的 <code>tiddlers.json</code> 导入任意 TiddlyWiki。</p>
+		<div class="orp-dialog-actions">
+			<button id="run-reimport-check" class="primary" type="button">运行重新导入核对</button>
+			<label class="orp-button" for="reimport-file">选择 tiddlers.json
+				<input id="reimport-file" type="file" accept=".json,application/json" hidden>
+			</label>
+			<button id="close-reimport" type="button">关闭</button>
+		</div>
+		<pre id="reimport-report" class="orp-report" aria-live="polite">尚未运行核对。</pre>
+	</div>
+</div>
+<div id="orp-toast" class="orp-toast" role="status"></div>
+<script id="reading-package-data" type="application/json">__PACKAGE_JSON__</script>
+<script>__READING_CORE_JS__</script>
+<script>__READER_APP_JS__</script>
+</body>
+</html>
