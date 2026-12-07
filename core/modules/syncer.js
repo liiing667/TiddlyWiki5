@@ -432,6 +432,10 @@ Syncer.prototype.processTaskQueue = function() {
 				self.numTasksInProgress -= 1;
 				if(err) {
 					self.displayError("Sync error while processing " + task.type + " of '" + task.title + "'",err);
+					// Refresh the connection status in case the error was caused by a change of login or read-only state
+					if(self.syncadaptor && self.syncadaptor.getStatus) {
+						self.getStatus();
+					}
 					self.updateDirtyStatus();
 					self.triggerTimeout(self.errorRetryInterval);
 				} else {

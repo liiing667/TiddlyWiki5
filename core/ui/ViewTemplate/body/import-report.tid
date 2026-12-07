@@ -1,0 +1,17 @@
+title: $:/core/ui/ViewTemplate/body/import-report
+
+\define lingo-base() $:/language/Import/
+
+\define retract-actions()
+<$action-confirm $message={{$:/language/Import/Report/Retract/Warning}}>
+<$action-sendmessage $message="tm-retract-import" $param=<<currentTiddler>>/>
+</$action-confirm>
+\end
+
+\whitespace trim
+<$transclude/>
+<$list filter="[all[current]field:status[complete]has[import-batch]]">
+<p>
+<$button actions=<<retract-actions>> ><<lingo Report/Retract/Caption>></$button>
+</p>
+</$list>

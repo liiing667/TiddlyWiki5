@@ -25,3 +25,5 @@ The original tiddler object can be returned unmodified by the hook. If the hook 
 ```
 
 Hooks must not change the ''title'' field but can freely modify any other field of the tiddler.
+
+The hook can reject a tiddler by returning a falsy value (such as `null`) or by throwing an error. Rejecting a tiddler cancels the entire import batch atomically: none of the selected tiddlers are added to the store, and the pending import is retained so that the rejected tiddlers can be reselected and imported once the underlying problem has been fixed.

@@ -2,6 +2,10 @@ title: $:/language/Import/
 
 Editor/Import/Heading: Import images and insert them into the editor.
 Imported/Hint: The following tiddlers were imported:
+Rejected/Message: Rejected by an import hook
+Retracted/Hint: The import of the following tiddlers was retracted:
+Report/Retract/Caption: Retract import
+Report/Retract/Warning: Do you wish to retract this import? Tiddlers that were added by the import will be removed, and tiddlers that were overwritten will be restored to their previous state.
 Listing/Cancel/Caption: Cancel
 Listing/Cancel/Warning: Do you wish to cancel the import?
 Listing/Hint: These tiddlers are ready to import:

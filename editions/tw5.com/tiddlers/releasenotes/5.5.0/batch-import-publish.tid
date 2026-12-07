@@ -1,0 +1,11 @@
+title: $:/changenotes/5.5.0/batch-import-publish
+tags: $:/tags/ChangeNote
+change-type: feature
+change-category: usability
+description: Atomic batch imports that can be retracted
+release: 5.5.0
+type: text/vnd.tiddlywiki
+
+The import mechanism now validates all the selected tiddlers before adding any of them to the store. If a tiddler is rejected by the [[th-importing-tiddler hook|Hook: th-importing-tiddler]] (by returning a falsy value or throwing an error) then the entire batch is cancelled atomically: no tiddlers are imported, and the pending import is retained so that the rejected tiddlers can be reselected in the import preview and imported again once the problem has been fixed.
+
+Successful imports are recorded in a batch manifest stored with the import report, allowing the entire batch to be retracted later with the new `tm-retract-import` message (or the "Retract import" button on the import report). Retracting removes the tiddlers that were added and restores any tiddlers that were overwritten.

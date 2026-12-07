@@ -38,6 +38,7 @@ NavigatorWidget.prototype.render = function(parent,nextSibling) {
 		{type: "tm-new-tiddler", handler: "handleNewTiddlerEvent"},
 		{type: "tm-import-tiddlers", handler: "handleImportTiddlersEvent"},
 		{type: "tm-perform-import", handler: "handlePerformImportEvent"},
+		{type: "tm-retract-import", handler: "handleRetractImportEvent"},
 		{type: "tm-fold-tiddler", handler: "handleFoldTiddlerEvent"},
 		{type: "tm-fold-other-tiddlers", handler: "handleFoldOtherTiddlersEvent"},
 		{type: "tm-fold-all-tiddlers", handler: "handleFoldAllTiddlersEvent"},
@@ -565,39 +566,121 @@ NavigatorWidget.prototype.handleImportTiddlersEvent = function(event) {
 //
 NavigatorWidget.prototype.handlePerformImportEvent = function(event) {
 	var self = this,
-		importTiddler = this.wiki.getTiddler(event.param),
+		importTitle = event.param,
+		importTiddler = this.wiki.getTiddler(importTitle),
 		importData,
 		importReport = [];
 	importReport.push($tw.language.getString("Import/Imported/Hint") + "\n");
 	// If you need to modify the import tiddler payload then consider th-importing-tiddler instead
 	importTiddler = $tw.hooks.invokeHook("th-before-importing",importTiddler);
-	importData = this.wiki.getTiddlerDataCached(event.param,{tiddlers: {}}),
+	importData = this.wiki.getTiddlerDataCached(importTitle,{tiddlers: {}});
+	// Validate each of the selected tiddlers in turn without touching the store, so that the entire batch can be applied atomically
+	var selectedTiddlers = [],
+		rejections = [];
 	$tw.utils.each(importData.tiddlers,function(tiddlerFields) {
 		var title = tiddlerFields.title;
 		if(title && importTiddler && importTiddler.fields["selection-" + title] !== "unchecked") {
+			var tiddler,
+				rejectionMessage = null;
 			if($tw.utils.hop(importTiddler.fields,["rename-" + title])) {
-				var tiddler = new $tw.Tiddler(tiddlerFields,{title : importTiddler.fields["rename-" + title]});
+				tiddler = new $tw.Tiddler(tiddlerFields,{title : importTiddler.fields["rename-" + title]});
 			} else {
-				var tiddler = new $tw.Tiddler(tiddlerFields);
+				tiddler = new $tw.Tiddler(tiddlerFields);
 			}
 			// th-importing-tiddler doesn't allow user interaction by default
 			// If you want to use the default UI then use: $:/core/modules/upgraders/ instead
-			tiddler = $tw.hooks.invokeHook("th-importing-tiddler",tiddler);
-			// Add the tiddlers to the store
-			self.wiki.addTiddler(tiddler);
-			importReport.push("# [[" + tiddler.fields.title + "]]");
+			// The hook can reject a tiddler (and thus the entire batch) by returning a falsy value or by throwing an error
+			try {
+				tiddler = $tw.hooks.invokeHook("th-importing-tiddler",tiddler);
+			} catch(ex) {
+				rejectionMessage = $tw.language.getString("Import/Rejected/Message") + ": " + ex;
+				tiddler = null;
+			}
+			if(tiddler && tiddler.fields && tiddler.fields.title) {
+				selectedTiddlers.push(tiddler);
+			} else {
+				rejections.push({
+					title: title,
+					message: rejectionMessage || $tw.language.getString("Import/Rejected/Message")
+				});
+			}
 		}
+	});
+	if(rejections.length > 0) {
+		// The batch failed validation, so none of the tiddlers are imported. Keep the pending import so that the
+		// rejected tiddlers can be inspected, and reselected once the underlying problem has been fixed
+		var newFields = {
+			"status": "pending"
+		};
+		$tw.utils.each(rejections,function(rejection) {
+			newFields["selection-" + rejection.title] = "unchecked";
+			newFields["message-" + rejection.title] = rejection.message;
+		});
+		this.wiki.addTiddler(new $tw.Tiddler(importTiddler,newFields));
+		// Trigger an autosave so that the updated pending import is preserved
+		$tw.rootWidget.dispatchEvent({type: "tm-auto-save-wiki"});
+		return false;
+	}
+	// Record the batch in a manifest so that the import can be retracted later. For each tiddler we record
+	// the fields of any existing tiddler that is being overwritten, or null if the tiddler is new
+	var manifest = {
+		created: $tw.utils.stringifyDate(new Date()),
+		tiddlers: {}
+	};
+	$tw.utils.each(selectedTiddlers,function(tiddler) {
+		var existingTiddler = self.wiki.getTiddler(tiddler.fields.title);
+		manifest.tiddlers[tiddler.fields.title] = existingTiddler ? existingTiddler.getFieldStrings() : null;
+	});
+	// Add the tiddlers to the store as a single batch, so that references between them take effect together
+	self.wiki.addTiddlers(selectedTiddlers);
+	$tw.utils.each(selectedTiddlers,function(tiddler) {
+		importReport.push("# [[" + tiddler.fields.title + "]]");
 	});
 	// Replace the $:/Import tiddler with an import report
 	this.wiki.addTiddler(new $tw.Tiddler({
-		title: event.param,
+		title: importTitle,
 		text: importReport.join("\n"),
-		"status": "complete"
+		"plugin-type": "import",
+		"status": "complete",
+		"import-batch": JSON.stringify(manifest)
 	}));
 	// Navigate to the $:/Import tiddler
-	this.addToHistory([event.param]);
+	this.addToHistory([importTitle]);
 	// Trigger an autosave
 	$tw.rootWidget.dispatchEvent({type: "tm-auto-save-wiki"});
+	return false;
+};
+
+// Retract a previously performed batch import, removing the tiddlers that it added and restoring any tiddlers that it overwrote
+NavigatorWidget.prototype.handleRetractImportEvent = function(event) {
+	var reportTiddler = this.wiki.getTiddler(event.param);
+	if(reportTiddler && reportTiddler.fields["status"] === "complete" && reportTiddler.fields["import-batch"]) {
+		var self = this,
+			manifest = $tw.utils.parseJSONSafe(reportTiddler.fields["import-batch"],null),
+			retractReport = [];
+		if(manifest && manifest.tiddlers) {
+			retractReport.push($tw.language.getString("Import/Retracted/Hint") + "\n");
+			$tw.utils.each(manifest.tiddlers,function(previousFields,title) {
+				if(previousFields) {
+					// Restore the previous version of a tiddler that was overwritten by the import
+					self.wiki.addTiddler(new $tw.Tiddler(previousFields));
+				} else {
+					// Remove a tiddler that was added by the import
+					self.wiki.deleteTiddler(title);
+				}
+				retractReport.push("# [[" + title + "]]");
+			});
+			// Update the report tiddler to record the retraction
+			this.wiki.addTiddler(new $tw.Tiddler(reportTiddler,{
+				text: retractReport.join("\n"),
+				"status": "retracted",
+				"import-batch": undefined
+			}));
+			// Trigger an autosave
+			$tw.rootWidget.dispatchEvent({type: "tm-auto-save-wiki"});
+		}
+	}
+	return false;
 };
 
 NavigatorWidget.prototype.handleFoldTiddlerEvent = function(event) {

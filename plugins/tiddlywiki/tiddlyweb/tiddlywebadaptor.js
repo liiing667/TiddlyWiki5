@@ -203,7 +203,8 @@ Save a tiddler and invoke the callback with (err,adaptorInfo,revision)
 TiddlyWebAdaptor.prototype.saveTiddler = function(tiddler,callback,options) {
 	var self = this;
 	if(this.isReadOnly) {
-		return callback(null);
+		// Report an error rather than pretending that the tiddler was saved to the server
+		return callback($tw.language.getString("Error/ReadOnlySync"));
 	}
 	$tw.utils.httpRequest({
 		url: this.host + "recipes/" + encodeURIComponent(this.recipe) + "/tiddlers/" + encodeURIComponent(tiddler.fields.title),
@@ -259,7 +260,8 @@ tiddlerInfo: the syncer's tiddlerInfo for this tiddler
 */
 TiddlyWebAdaptor.prototype.deleteTiddler = function(title,callback,options) {
 	if(this.isReadOnly) {
-		return callback(null);
+		// Report an error rather than pretending that the tiddler was deleted on the server
+		return callback($tw.language.getString("Error/ReadOnlySync"));
 	}
 	// If we don't have a bag it means that the tiddler hasn't been seen by the server, so we don't need to delete it
 	var bag = options.tiddlerInfo.adaptorInfo && options.tiddlerInfo.adaptorInfo.bag;

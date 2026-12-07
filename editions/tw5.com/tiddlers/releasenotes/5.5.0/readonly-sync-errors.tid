@@ -1,0 +1,9 @@
+title: $:/changenotes/5.5.0/readonly-sync-errors
+tags: $:/tags/ChangeNote
+change-type: bugfix
+change-category: usability
+description: Read-only sync connections no longer misreport saves as successful
+release: 5.5.0
+type: text/vnd.tiddlywiki
+
+Previously, the TiddlyWeb sync adaptor silently reported tiddler saves and deletions as successful when the server connection was read-only, making locally visible changes appear to be saved on the server. The adaptor now returns an error, so the affected tiddlers correctly remain marked as unsynced and are retried automatically. The syncer also refreshes the connection status after a sync error, so that a connection that has become writable is picked up without manual intervention.
