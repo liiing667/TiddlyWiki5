@@ -133,12 +133,14 @@ FileSystemAdaptor.prototype.deleteTiddler = function(title,callback,options) {
 		$tw.utils.deleteTiddlerFile(fileInfo,function(err,fileInfo) {
 			if(err) {
 				if((err.code == "EPERM" || err.code == "EACCES") && err.syscall == "unlink") {
-					// Error deleting the file on disk, should fail gracefully
-					$tw.syncer.displayError("Server desynchronized. Error deleting file for deleted tiddler \"" + title + "\"",err);
-					return callback(null,fileInfo);
-				} else {
-					return callback(err);
+					// Error deleting the file on disk. Report the failure instead of
+					// pretending success, otherwise the leftover file would resurrect
+					// the tiddler on the next cold start
+					if($tw.syncer) {
+						$tw.syncer.displayError("Server desynchronized. Error deleting file for deleted tiddler \"" + title + "\"",err);
+					}
 				}
+				return callback(err);
 			}
 			// Remove the tiddler from self.boot.files & return null adaptorInfo
 			self.removeTiddlerFileInfo(title);

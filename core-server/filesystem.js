@@ -581,12 +581,14 @@ exports.cleanupTiddlerFiles = function(options,callback) {
 		$tw.utils.deleteTiddlerFile(adaptorInfo,function(err) {
 			if(err) {
 				if((err.code == "EPERM" || err.code == "EACCES") && err.syscall == "unlink") {
-					// Error deleting the previous file on disk, should fail gracefully
-					$tw.syncer.displayError("Server desynchronized. Error cleaning up previous file for tiddler: \""+title+"\"",err);
-					return callback(null,bootInfo);
-				} else {
-					return callback(err);
+					// Error deleting the previous file on disk. Report the failure
+					// instead of pretending success, otherwise the leftover file
+					// would resurrect the old tiddler on the next cold start
+					if($tw.syncer) {
+						$tw.syncer.displayError("Server desynchronized. Error cleaning up previous file for tiddler: \""+title+"\"",err);
+					}
 				}
+				return callback(err);
 			}
 			return callback(null,bootInfo);
 		});

@@ -18,7 +18,8 @@ exports.info = {
 
 exports.handler = function(request,response,state) {
 	var title = $tw.utils.decodeURIComponentSafe(state.params[0]);
-	state.wiki.deleteTiddler(title);
+	// Move the tiddler to the trash so that the deletion can be undone
+	state.wiki.trashTiddlers([title]);
 	response.writeHead(204, "OK", {
 		"Content-Type": "text/plain"
 	});

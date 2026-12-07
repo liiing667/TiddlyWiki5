@@ -116,6 +116,8 @@ exports.startup = function() {
 			logging: $tw.wiki.getTiddlerText("$:/config/SyncLogging", "yes") === "yes"
 		});
 	}
+	// Set up the trash (recycle bin) for deleted tiddlers
+	$tw.trash = $tw.wiki.getTrash();
 	// Setup the saver handler
 	$tw.saverHandler = new $tw.SaverHandler({
 		wiki: $tw.wiki,

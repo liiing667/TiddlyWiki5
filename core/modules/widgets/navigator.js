@@ -246,14 +246,21 @@ NavigatorWidget.prototype.handleDeleteTiddlerEvent = function(event) {
 	if(originalTitle) {
 		if(originalTiddler) {
 			$tw.hooks.invokeHook("th-deleting-tiddler",originalTiddler);
+			// Move the original tiddler to the trash so that it can be restored
+			this.wiki.trashTiddlers([originalTitle]);
 		}
-		this.wiki.deleteTiddler(originalTitle);
 		this.removeTitleFromStory(storyList,originalTitle);
 	}
 	// Invoke the hook function and delete this tiddler
 	if(tiddler) {
 		$tw.hooks.invokeHook("th-deleting-tiddler",tiddler);
-		this.wiki.deleteTiddler(title);	
+		if(tiddler.fields["draft.of"]) {
+			// Drafts are ephemeral and are deleted outright
+			this.wiki.deleteTiddler(title);
+		} else {
+			// Move the tiddler to the trash so that it can be restored
+			this.wiki.trashTiddlers([title]);
+		}
 	}
 	// Remove the closed tiddler from the story
 	this.removeTitleFromStory(storyList,title);
