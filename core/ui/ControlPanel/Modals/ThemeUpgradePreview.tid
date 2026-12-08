@@ -1,0 +1,48 @@
+title: $:/core/ui/ControlPanel/Modals/ThemeUpgradePreview
+subtitle: 可信主题升级预览
+class: tc-theme-upgrade-preview-modal
+
+\whitespace trim
+\define preview-plan-actions()
+<$action-sendmessage $message="tm-theme-upgrade-preview" action="plan" target={{$:/temp/ThemeUpgradePreview/State!!selected}}/>
+\end
+
+\define preview-cancel-actions()
+<$action-sendmessage $message="tm-theme-upgrade-preview" action="cancel"/>
+<$action-sendmessage $message="tm-close-tiddler"/>
+\end
+
+\define preview-activate-actions()
+<$action-sendmessage $message="tm-theme-upgrade-preview" action="activate" target={{$:/temp/ThemeUpgradePreview/State!!selected}}/>
+\end
+
+<div class="tc-theme-upgrade-preview" data-testid="theme-upgrade-preview-modal">
+	<p class="tc-theme-preview-current">
+		当前主题：<code data-testid="theme-preview-current">{{$:/theme}}</code>
+	</p>
+	<div class="tc-theme-preview-row">
+		<label for="tc-theme-preview-target">目标主题</label>
+		<$select tiddler="$:/temp/ThemeUpgradePreview/State" field="selected" class="tc-theme-preview-target" data-testid="theme-preview-target" default={{$:/theme}}>
+			<$list filter="[plugin-type[theme]sort[title]]" variable="themeTitle">
+				<option value=<<themeTitle>>>
+					<$text text={{{ [<themeTitle>get[name]else<themeTitle>] }}/>（<$text text=<<themeTitle>>/>）
+				</option>
+			</$list>
+		</$select>
+	</div>
+	<p class="tc-theme-preview-hint">
+		预检会选择不低于已安装版本的包、解析依赖闭包，并校验新影子条目是否在当前笔记实例生效。真实用户覆盖条目不会被清除；取消不会修改当前主题。
+	</p>
+	<div class="tc-theme-preview-buttons">
+		<$button class="tc-btn-invisible tc-btn-big-green tc-theme-preview-plan" data-testid="theme-preview-preflight" actions=<<preview-plan-actions>>>
+			依赖预检
+		</$button>
+		<$button class="tc-btn-invisible tc-theme-preview-cancel" data-testid="theme-preview-cancel" actions=<<preview-cancel-actions>>>
+			取消预览
+		</$button>
+		<$button class="tc-btn-invisible tc-btn-big-green tc-theme-preview-activate" data-testid="theme-preview-activate" actions=<<preview-activate-actions>>>
+			确认激活
+		</$button>
+	</div>
+	<pre class="tc-theme-preview-report" data-testid="theme-preview-report">{{$:/temp/ThemeUpgradePreview/State!!summary}}</pre>
+</div>

@@ -1,0 +1,17 @@
+title: $:/changenotes/5.5.0/theme-upgrade-preview
+description: Trusted package selection, dependency preflight and atomic theme activation
+release: 5.5.0
+tags: $:/tags/ChangeNote
+change-type: feature
+change-category: plugin
+created: 20261208032000000
+modified: 20261208032000000
+type: text/vnd.tiddlywiki
+
+Added a shared upgrade-preview planner and a Control Panel theme preview modal.
+
+* Plugin upgrade selection now compares both the incoming payload and `$:/UpgradeLibrary` candidate against the installed version. An old library copy can no longer replace a newer package or bypass downgrade rejection.
+* `PluginSwitcher` now operates on its supplied wiki instance instead of always using the process-global `$tw.wiki`, so independent note instances do not share theme registration state.
+* Theme switching resolves the full dependency closure before unregistering the current theme. Missing or invalid dependencies reject the switch and restore the previous controller/registration; activation verifies the expected shadow entries.
+* Real user override tiddlers are preserved because shadow rebuilding never deletes ordinary tiddlers.
+* The new modal provides dependency preflight, cancel and confirm-activation actions with a visible report.

@@ -1475,6 +1475,17 @@ $tw.Wiki = function(options) {
 		return unregisteredTitles;
 	};
 
+	// Return the titles of the plugins currently registered for unpacking, optionally filtered by type
+	this.getRegisteredPluginTitles = function(pluginType) {
+		return pluginTiddlers
+			.filter(function(tiddler) {
+				return tiddler.fields["plugin-type"] && (!pluginType || tiddler.fields["plugin-type"] === pluginType);
+			})
+			.map(function(tiddler) {
+				return tiddler.fields.title;
+			});
+	};
+
 	// Unpack the currently registered plugins, creating shadow tiddlers for their constituent tiddlers
 	this.unpackPluginTiddlers = function() {
 		// Sort the plugin titles by the `plugin-priority` field, if this field is missing, default to 1

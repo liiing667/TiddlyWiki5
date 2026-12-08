@@ -9,6 +9,8 @@ Upgrader module that checks that plugins are newer than any already installed ve
 
 "use strict";
 
+var UpgradePreview = require("$:/core/modules/upgrade-preview.js").UpgradePreview;
+
 var UPGRADE_LIBRARY_TITLE = "$:/UpgradeLibrary";
 
 var BLOCKED_PLUGINS = {
@@ -40,22 +42,35 @@ exports.upgrade = function(wiki,titles,tiddlers) {
 			var requiresReload = wiki.doesPluginInfoRequireReload($tw.utils.parseJSONSafe(incomingTiddler.text)) ? (wiki.getTiddlerText("$:/language/ControlPanel/Plugins/PluginWillRequireReload") + " ") : "";
 			messages[title] = requiresReload;
 			if(incomingTiddler.version) {
-				// Upgrade the incoming plugin if it is in the upgrade library
+				// Select the best package from the incoming payload and the upgrade
+				// library. The library is curated, but an old library copy must not
+				// replace a newer incoming package or bypass the installed check.
 				var libraryTiddler = getLibraryTiddler(title);
-				if(libraryTiddler && libraryTiddler["plugin-type"] && libraryTiddler.version) {
-					tiddlers[title] = libraryTiddler;
-					messages[title] = requiresReload + $tw.language.getString("Import/Upgrader/Plugins/Upgraded",{variables: {incoming: incomingTiddler.version, upgraded: libraryTiddler.version}});
+				var existingTiddler = wiki.getTiddler(title);
+				var selection = UpgradePreview.selectPackageCandidate({
+					title: title,
+					incoming: incomingTiddler,
+					library: libraryTiddler,
+					installed: existingTiddler
+				});
+				if(selection.rejected) {
+					// Reject the selected downgrade by blanking all its fields.
+					tiddlers[title] = Object.create(null);
+					messages[title] = $tw.language.getString("Import/Upgrader/Plugins/Suppressed/Version",{
+						variables: {
+							incoming: selection.selected ? selection.selected.version : incomingTiddler.version,
+							existing: selection.installedVersion || (existingTiddler && existingTiddler.fields.version)
+						}
+					});
 					return;
 				}
-				// Suppress the incoming plugin if it is older than the currently installed one
-				var existingTiddler = wiki.getTiddler(title);
-				if(existingTiddler && existingTiddler.hasField("plugin-type") && existingTiddler.hasField("version")) {
-					// Reject the incoming plugin by blanking all its fields
-					if($tw.utils.checkVersions(existingTiddler.fields.version,incomingTiddler.version)) {
-						tiddlers[title] = Object.create(null);
-						messages[title] = $tw.language.getString("Import/Upgrader/Plugins/Suppressed/Version",{variables: {incoming: incomingTiddler.version, existing: existingTiddler.fields.version}});
-						return;
-					}
+				// Use the curated library copy when it is the selected candidate.
+				if(selection.selected && selection.selected.source === "upgrade-library" && libraryTiddler !== incomingTiddler) {
+					tiddlers[title] = libraryTiddler;
+					messages[title] = requiresReload + $tw.language.getString("Import/Upgrader/Plugins/Upgraded",{
+						variables: {incoming: incomingTiddler.version, upgraded: libraryTiddler.version}
+					});
+					return;
 				}
 			}
 			// Check whether the plugin is on the blocked list

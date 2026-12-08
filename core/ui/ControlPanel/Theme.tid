@@ -3,3 +3,8 @@ tags: $:/tags/ControlPanel/Appearance
 caption: {{$:/language/ControlPanel/Theme/Caption}}
 
 {{$:/snippets/themeswitcher}}
+
+<hr class="tc-theme-preview-divider"/>
+<$button message="tm-modal" param="$:/core/ui/ControlPanel/Modals/ThemeUpgradePreview" class="tc-btn-big-green tc-theme-preview-entry" data-testid="theme-preview-entry">
+	可信升级预览
+</$button>
