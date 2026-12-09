@@ -101,6 +101,130 @@ exports.startup = function() {
 	};
 	$tw.rootWidget.addEventListener("tm-rename-tiddler",makeRenameHandler("renameTiddler"));
 	$tw.rootWidget.addEventListener("tm-relink-tiddler",makeRenameHandler("relinkTiddler"));
+	// Whole-group rename with a preview that can be confirmed or cancelled.
+	// The preview is pure wikitext so it can be inspected, saved or tested
+	// without applying the rename.
+	var RENAME_RENAMES_TITLE = "$:/temp/rename/renames",
+		RENAME_PLAN_TITLE = "$:/temp/rename/plan",
+		RENAME_PREVIEW_TITLE = "$:/temp/rename/preview",
+		RENAME_STATUS_TITLE = "$:/temp/rename/status";
+	var formatRenamePlan = function(plan) {
+		var lines = ["!! Rename preview"];
+		if(plan.conflicts.length > 0) {
+			lines.push("");
+			lines.push("!!! Conflicts");
+			$tw.utils.each(plan.conflicts,function(conflict) {
+				lines.push("* '''" + conflict.type + "''': " + conflict.message);
+			});
+			lines.push("");
+			lines.push("''The original tiddlers will not be changed until every conflict is resolved.''");
+		}
+		if(plan.renames.length > 0) {
+			lines.push("");
+			lines.push("!!! Renames");
+			$tw.utils.each(plan.renames,function(rename) {
+				lines.push("* [[" + rename.from + "]] &#8594; [[" + rename.to + "]] ('" +
+					(rename.isSwap ? "swap/cycle" : "rename") + "')");
+			});
+		}
+		if(plan.changes.length > 0) {
+			lines.push("");
+			lines.push("!!! References to update");
+			$tw.utils.each(plan.changes,function(change) {
+				var details = change.details || [],
+					kinds = [];
+				$tw.utils.each(details,function(detail) {
+					var kind = detail.kind || change.field;
+					if(kinds.indexOf(kind) === -1) {
+						kinds.push(kind);
+					}
+				});
+				lines.push("* [[" + change.title + "]]: ''" + change.field + "'' (" +
+					details.length + " reference" + (details.length === 1 ? "" : "s") +
+					(kinds.length ? ": " + kinds.join(", ") : "") + ")");
+			});
+		}
+		if(plan.renames.length === 0 && plan.changes.length === 0 && plan.conflicts.length === 0) {
+			lines.push("");
+			lines.push("No changes.");
+		}
+		lines.push("");
+		lines.push("''Plan status:'' " + (plan.ok ? "ready to publish" : "blocked by conflicts"));
+		return lines.join("\n");
+	};
+	var storeRenamePreview = function(renames,plan) {
+		$tw.wiki.addTiddler({
+			title: RENAME_RENAMES_TITLE,
+			text: JSON.stringify(renames)
+		});
+		$tw.wiki.addTiddler({
+			title: RENAME_PLAN_TITLE,
+			text: JSON.stringify(plan)
+		});
+		$tw.wiki.addTiddler({
+			title: RENAME_PREVIEW_TITLE,
+			text: formatRenamePlan(plan)
+		});
+		$tw.wiki.addTiddler({
+			title: RENAME_STATUS_TITLE,
+			text: "preview"
+		});
+	};
+	var closeRenameModal = function(event) {
+		if(event && event.widget && event.widget.dispatchEvent) {
+			event.widget.dispatchEvent({type: "tm-close-tiddler"});
+		}
+	};
+	$tw.rootWidget.addEventListener("tm-rename-tiddlers",function(event) {
+		var params = event.paramObject || {},
+			renames = params.renames || params.mapping || params.rename || params.plan || event.param || "[]";
+		if(typeof renames === "string") {
+			renames = $tw.utils.parseJSONSafe(renames,[]);
+		}
+		var options = {};
+		options.dontRenameInTags = (params.renameInTags === "false" || params.renameInTags === "no") ? true : false;
+		options.dontRenameInLists = (params.renameInLists === "false" || params.renameInLists === "no") ? true : false;
+		options.dontRenameInFields = (params.renameInFields === "false" || params.renameInFields === "no") ? true : false;
+		options.dontRenameInText = (params.renameInText === "false" || params.renameInText === "no") ? true : false;
+		var plan = $tw.wiki.planRenameTiddlers(renames,options);
+		storeRenamePreview(renames,plan);
+		$tw.modal.display("$:/core/ui/Modals/RenameTiddlers",{
+			variables: event.paramObject,
+			event: event
+		});
+	});
+	$tw.rootWidget.addEventListener("tm-rename-confirm",function(event) {
+		var renames = $tw.utils.parseJSONSafe($tw.wiki.getTiddlerText(RENAME_RENAMES_TITLE,"[]"),[]),
+			plan = $tw.wiki.planRenameTiddlers(renames);
+		if(!plan.ok) {
+			storeRenamePreview(renames,plan);
+			$tw.wiki.addTiddler({
+				title: RENAME_STATUS_TITLE,
+				text: "failed"
+			});
+			closeRenameModal(event);
+			return false;
+		}
+		var result = $tw.wiki.applyRenamePlan(plan);
+		storeRenamePreview(renames,plan);
+		$tw.wiki.addTiddler({
+			title: RENAME_STATUS_TITLE,
+			text: result.ok ? "published" : "failed"
+		});
+		if(result.ok) {
+			$tw.rootWidget.dispatchEvent({type: "tm-auto-save-wiki"});
+		}
+		closeRenameModal(event);
+		return false;
+	});
+	$tw.rootWidget.addEventListener("tm-rename-cancel",function(event) {
+		$tw.wiki.addTiddler({
+			title: RENAME_STATUS_TITLE,
+			text: "cancelled"
+		});
+		closeRenameModal(event);
+		return false;
+	});
 	// Install the scroller
 	$tw.pageScroller = new $tw.utils.PageScroller();
 	$tw.rootWidget.addEventListener("tm-scroll",function(event) {

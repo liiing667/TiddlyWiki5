@@ -1,0 +1,7 @@
+title: $:/core/ui/Modals/RenameTiddlers
+subtitle: Rename tiddlers
+type: text/vnd.tiddlywiki
+footer: <$button message="tm-rename-confirm" class="tc-btn-primary">Publish rename</$button> <$button message="tm-rename-cancel">Cancel</$button>
+
+\whitespace trim
+<$transclude tiddler="$:/temp/rename/preview"/>

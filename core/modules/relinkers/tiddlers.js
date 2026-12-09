@@ -11,44 +11,92 @@ Calls a tw-relinking-tiddler hook for every altered tiddler.
 
 exports.name = "tiddlers";
 
-exports.relink = function(wiki,fromTitle,toTitle,options) {
+/*
+Map each entry in a list field through the mapping. Entries not present in the
+mapping keep their original value, so a simultaneous swap (A->B, B->A) comes
+out correctly rather than as two sequential replacements.
+*/
+function mapList(list,mapping) {
+	var result = [],
+		seen = Object.create(null),
+		changed = false;
+	$tw.utils.each(list,function(title) {
+		var mapped = $tw.utils.hop(mapping,title) ? mapping[title] : title;
+		if(mapped !== title) {
+			changed = true;
+		}
+		if(!seen[mapped]) {
+			seen[mapped] = true;
+			result.push(mapped);
+		} else if(mapped === title) {
+			// Preserve pre-existing duplicates when nothing was renamed
+			result.push(mapped);
+		} else {
+			changed = true;
+		}
+	});
+	return changed ? result : list;
+}
+
+exports.plan = function(wiki,mapping,options) {
+	options = options || {};
+	var changes = [];
 	wiki.each(function(tiddler,title) {
 		var type = tiddler.fields.type || "";
 		// Don't touch plugins or JavaScript modules
 		if(!tiddler.fields["plugin-type"] && type !== "application/javascript") {
 			var tags = tiddler.fields.tags ? tiddler.fields.tags.slice(0) : undefined,
 				list = tiddler.fields.list ? tiddler.fields.list.slice(0) : undefined,
-				isModified = false,
-				processList = function(listField) {
-					if(listField && listField.indexOf(fromTitle) !== -1) {
-						// Remove any existing instances of the toTitle
-						var p = listField.indexOf(toTitle);
-						while(p !== -1) {
-							listField.splice(p,1);
-							p = listField.indexOf(toTitle);
-						}
-						// Replace the fromTitle with toTitle
-						$tw.utils.each(listField,function (title,index) {
-							if(title === fromTitle) {
-								listField[index] = toTitle;
-								isModified = true;
-							}
-						});
-					}
-				};
+				fields = Object.create(null),
+				isModified = false;
 			if(!options.dontRenameInTags) {
-				// Rename tags
-				processList(tags);
+				if(tags) {
+					var newTags = mapList(tags,mapping);
+					if(newTags !== tags) {
+						fields.tags = newTags;
+						isModified = true;
+					}
+				}
 			}
 			if(!options.dontRenameInLists) {
-				// Rename lists
-				processList(list);
+				if(list) {
+					var newList = mapList(list,mapping);
+					if(newList !== list) {
+						fields.list = newList;
+						isModified = true;
+					}
+				}
 			}
 			if(isModified) {
-				var newTiddler = new $tw.Tiddler(tiddler,{tags: tags, list: list},wiki.getModificationFields());
-				newTiddler = $tw.hooks.invokeHook("th-relinking-tiddler",newTiddler,tiddler);
-				wiki.addTiddler(newTiddler);
+				$tw.utils.each(fields,function(value,field) {
+					changes.push({
+						title: title,
+						field: field,
+						value: value,
+						original: tiddler.fields[field],
+						details: [{
+							kind: field,
+							before: tiddler.fields[field],
+							after: value
+						}]
+					});
+				});
 			}
 		}
+	});
+	return changes;
+};
+
+exports.relink = function(wiki,fromTitle,toTitle,options) {
+	var mapping = Object.create(null);
+	mapping[fromTitle] = toTitle;
+	var changes = this.plan(wiki,mapping,options || {});
+	$tw.utils.each(changes,function(change) {
+		var fields = Object.create(null);
+		fields[change.field] = change.value;
+		var tiddler = wiki.getTiddler(change.title),
+			newTiddler = new $tw.Tiddler(tiddler,fields,wiki.getModificationFields());
+		newTiddler = $tw.hooks.invokeHook("th-relinking-tiddler",newTiddler,tiddler);
+		wiki.addTiddler(newTiddler);
 	});
 };

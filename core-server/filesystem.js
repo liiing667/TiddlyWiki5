@@ -13,6 +13,67 @@ var fs = require("fs"),
 	path = require("path");
 
 /*
+Write a file atomically by writing to a temporary file in the same directory
+and then renaming it over the destination. An interrupted write can therefore
+never leave a half written tiddler behind; the destination is either the old
+complete file or the new complete file.
+*/
+var atomicWriteCount = 0;
+exports.makeAtomicTemporaryFilename = function(filepath) {
+	atomicWriteCount++;
+	return filepath + ".tmp-" + process.pid + "-" + atomicWriteCount;
+};
+
+exports.writeFileAtomicSync = function(filepath,data,encoding) {
+	var tempFilename = exports.makeAtomicTemporaryFilename(filepath),
+		fd = null;
+	try {
+		fd = fs.openSync(tempFilename,"w");
+		fs.writeFileSync(fd,data,encoding);
+		fs.fsyncSync(fd);
+		fs.closeSync(fd);
+		fd = null;
+		fs.renameSync(tempFilename,filepath);
+	} catch(err) {
+		if(fd !== null) {
+			try {
+				fs.closeSync(fd);
+			} catch(closeErr) {}
+		}
+		try {
+			fs.unlinkSync(tempFilename);
+		} catch(unlinkErr) {}
+		throw err;
+	}
+};
+
+exports.writeFileAtomic = function(filepath,data,encoding,callback) {
+	var tempFilename = exports.makeAtomicTemporaryFilename(filepath),
+		done = false,
+		finish = function(err) {
+			if(done) {
+				return;
+			}
+			done = true;
+			if(err) {
+				fs.unlink(tempFilename,function() {
+					callback(err);
+				});
+			} else {
+				callback(null);
+			}
+		};
+	fs.writeFile(tempFilename,data,encoding,function(err) {
+		if(err) {
+			return finish(err);
+		}
+		fs.rename(tempFilename,filepath,function(err) {
+			finish(err);
+		});
+	});
+};
+
+/*
 Return the subdirectories of a path
 */
 exports.getSubdirectories = function(dirPath) {
@@ -474,11 +535,11 @@ exports.saveTiddlerToFile = function(tiddler,fileInfo,callback) {
 	if(fileInfo.hasMetaFile) {
 		// Save the tiddler as a separate body and meta file
 		var typeInfo = $tw.config.contentTypeInfo[tiddler.fields.type || "text/plain"] || {encoding: "utf8"};
-		fs.writeFile(fileInfo.filepath,tiddler.fields.text || "",typeInfo.encoding,function(err) {
+		$tw.utils.writeFileAtomic(fileInfo.filepath,tiddler.fields.text || "",typeInfo.encoding,function(err) {
 			if(err) {
 				return callback(err);
 			}
-			fs.writeFile(fileInfo.filepath + ".meta",tiddler.getFieldStringBlock({exclude: ["text","bag"]}),"utf8",function(err) {
+			$tw.utils.writeFileAtomic(fileInfo.filepath + ".meta",tiddler.getFieldStringBlock({exclude: ["text","bag"]}),"utf8",function(err) {
 				if(err) {
 					return callback(err);
 				}
@@ -488,14 +549,14 @@ exports.saveTiddlerToFile = function(tiddler,fileInfo,callback) {
 	} else {
 		// Save the tiddler as a self contained templated file
 		if(fileInfo.type === "application/x-tiddler") {
-			fs.writeFile(fileInfo.filepath,tiddler.getFieldStringBlock({exclude: ["text","bag"]}) + (!!tiddler.fields.text ? "\n\n" + tiddler.fields.text : ""),"utf8",function(err) {
+			$tw.utils.writeFileAtomic(fileInfo.filepath,tiddler.getFieldStringBlock({exclude: ["text","bag"]}) + (!!tiddler.fields.text ? "\n\n" + tiddler.fields.text : ""),"utf8",function(err) {
 				if(err) {
 					return callback(err);
 				}
 				return callback(null,fileInfo);
 			});
 		} else {
-			fs.writeFile(fileInfo.filepath,JSON.stringify([tiddler.getFieldStrings({exclude: ["bag"]})],null,$tw.config.preferences.jsonSpaces),"utf8",function(err) {
+			$tw.utils.writeFileAtomic(fileInfo.filepath,JSON.stringify([tiddler.getFieldStrings({exclude: ["bag"]})],null,$tw.config.preferences.jsonSpaces),"utf8",function(err) {
 				if(err) {
 					return callback(err);
 				}
@@ -516,14 +577,14 @@ exports.saveTiddlerToFileSync = function(tiddler,fileInfo) {
 	if(fileInfo.hasMetaFile) {
 		// Save the tiddler as a separate body and meta file
 		var typeInfo = $tw.config.contentTypeInfo[tiddler.fields.type || "text/plain"] || {encoding: "utf8"};
-		fs.writeFileSync(fileInfo.filepath,tiddler.fields.text || "",typeInfo.encoding);
-		fs.writeFileSync(fileInfo.filepath + ".meta",tiddler.getFieldStringBlock({exclude: ["text","bag"]}),"utf8");
+		$tw.utils.writeFileAtomicSync(fileInfo.filepath,tiddler.fields.text || "",typeInfo.encoding);
+		$tw.utils.writeFileAtomicSync(fileInfo.filepath + ".meta",tiddler.getFieldStringBlock({exclude: ["text","bag"]}),"utf8");
 	} else {
 		// Save the tiddler as a self contained templated file
 		if(fileInfo.type === "application/x-tiddler") {
-			fs.writeFileSync(fileInfo.filepath,tiddler.getFieldStringBlock({exclude: ["text","bag"]}) + (!!tiddler.fields.text ? "\n\n" + tiddler.fields.text : ""),"utf8");
+			$tw.utils.writeFileAtomicSync(fileInfo.filepath,tiddler.getFieldStringBlock({exclude: ["text","bag"]}) + (!!tiddler.fields.text ? "\n\n" + tiddler.fields.text : ""),"utf8");
 		} else {
-			fs.writeFileSync(fileInfo.filepath,JSON.stringify([tiddler.getFieldStrings({exclude: ["bag"]})],null,$tw.config.preferences.jsonSpaces),"utf8");
+			$tw.utils.writeFileAtomicSync(fileInfo.filepath,JSON.stringify([tiddler.getFieldStrings({exclude: ["bag"]})],null,$tw.config.preferences.jsonSpaces),"utf8");
 		}
 	}
 	return fileInfo;
