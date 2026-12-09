@@ -1,0 +1,10 @@
+{
+	"title": "$:/plugins/tiddlywiki/anthology-package",
+	"description": "Portable, offline-editable anthologies with referenced tiddlers, deduplicated attachments, JSON re-import and three-way merge preview",
+	"author": "TiddlyWiki contributors",
+	"version": "0.1.0",
+	"core-version": ">=5.5.0",
+	"plugin-type": "plugin",
+	"dependents": "",
+	"list": "readme"
+}

@@ -23,6 +23,51 @@ title: $:/core/ui/ViewTemplate/body/import
 </$list>
 </$select>
 \end
+
+\define anthologyTopFields()
+\whitespace trim
+<$list filter="[all[current]get[offline-unchanged-titles]enlist[]]" variable="ignore" emptyMessage="">
+</$list>
+\end
+
+\define anthologyConflictList()
+\whitespace trim
+<$let conflictList={{{ [<currentTiddler>get[offline-conflict-titles]] }}}>
+<$list filter="[enlist<conflictList>]" variable="conflictTitle">
+<$let
+	baseField={{{ [<conflictTitle>addprefix[offline-base-text-]] }}}
+	onlineField={{{ [<conflictTitle>addprefix[offline-online-text-]] }}}
+	incomingField={{{ [<conflictTitle>addprefix[offline-incoming-text-]] }}}
+	conflictFields={{{ [<conflictTitle>addprefix[offline-conflict-fields-]] }}}
+	choiceField={{{ [<conflictTitle>addprefix[offline-choice-]] }}}>
+<div class="tc-anthology-conflict">
+	<div class="tc-anthology-conflict-title">冲突：<$text text=<<conflictTitle>>/> <span class="tc-anthology-muted">字段：<$text text={{{ [<currentTiddler>get<conflictFields>] }}}/></span></div>
+	<div class="tc-anthology-grid">
+		<div><div class="tc-anthology-label">基线（导出时）</div><pre class="tc-anthology-pane"><$text text={{{ [<currentTiddler>get<baseField>] }}}/></pre></div>
+		<div><div class="tc-anthology-label">在线当前</div><pre class="tc-anthology-pane"><$text text={{{ [<currentTiddler>get<onlineField>] }}}/></pre></div>
+		<div><div class="tc-anthology-label">离线回迁</div><pre class="tc-anthology-pane"><$text text={{{ [<currentTiddler>get<incomingField>] }}}/></pre></div>
+	</div>
+	<div class="tc-anthology-choice">
+		<$select tiddler=<<currentTiddler>> field={{{ [<conflictTitle>addprefix[offline-choice-]] }}} default="online">
+			<option value="online">保留在线当前版本</option>
+			<option value="offline">采用离线回迁版本</option>
+		</$select>
+	</div>
+</div>
+</$let>
+</$list>
+\end
+
+\define anthologySummary()
+\whitespace trim
+<div class="tc-anthology-summary">
+	<$text text="选集回迁预览：" />
+	<$text text={{{ [<currentTiddler>get[offline-auto-count]] }}}/> 篇自动合并、
+	<$text text={{{ [<currentTiddler>get[offline-conflict-count]] }}}/> 篇冲突、
+	<$text text={{{ [<currentTiddler>get[offline-unchanged-count]] }}}/> 篇无变化。
+	<$text text="冲突默认保留在线版本；取消导入不会写入任何选集资料。" />
+</div>
+\end
 \whitespace trim
 
 <$list filter="[all[current]field:plugin-type[import]]">
@@ -32,6 +77,20 @@ title: $:/core/ui/ViewTemplate/body/import
 <<lingo Listing/Hint>>
 
 <<buttons>>
+
+<%if [all[current]get[offline-stale]match[yes]] %>
+<div class="tc-anthology-stale">
+	<div class="tc-anthology-stale-title">预览已过期，需要重新审阅</div>
+	<div>预览之后在线稿发生了变化；为避免用旧选择覆盖线上内容，本次没有写入任何资料。</div>
+	<$button message="tm-anthology-reevaluate" param=<<currentTiddler>>>重新审阅当前在线稿</$button>
+	<$button actions=<<confirmCancel>> class="tc-anthology-danger">取消本次回迁</$button>
+</div>
+<%else%>
+<%if [all[current]get[offline-merge-version]match[1]] %>
+<<anthologySummary>>
+<<anthologyConflictList>>
+<%endif%>
+<%endif%>
 
 {{||$:/core/ui/ImportListing}}
 

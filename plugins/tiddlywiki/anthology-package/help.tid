@@ -1,0 +1,23 @@
+title: $:/plugins/tiddlywiki/anthology-package/help
+type: text/vnd.tiddlywiki
+
+! export-anthology
+
+Export a portable, offline-editable anthology from one or more selected tiddlers.
+
+```
+node tiddlywiki.js <wiki> +plugins/tiddlywiki/anthology-package --export-anthology title="Root One,Root Two" out="/path/to/output"
+```
+
+Parameters:
+
+* `title` / `titles` / `roots` / `selection` — comma separated root titles
+* `filter` — additional root filter
+* `out` — output directory
+* `format` — `both` (default), `json`, `html`
+* `resume` — resume partial resource downloads (default `yes`)
+* `maxBodyBytes` — default `1048576`
+* `maxProductBytes` — default `100663296`
+* `maxMemoryBytes` — default `100663296`
+
+The command writes an importable `tiddlers.json`, a dependency-free `index.html`, content-addressed `files/`, and a `manifest.json` containing the reference audit and budget measurements. The older command name `export-reading-package` is accepted as an alias.

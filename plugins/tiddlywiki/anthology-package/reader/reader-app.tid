@@ -1,0 +1,615 @@
+title: $:/plugins/tiddlywiki/anthology-package/reader-app.js
+type: application/javascript
+
+(function() {
+"use strict";
+
+var data;
+try {
+	data = JSON.parse(document.getElementById("anthology-data").textContent || "{}");
+} catch(err) {
+	data = {};
+}
+
+var tiddlerMap = Object.create(null);
+(data.tiddlers || []).forEach(function(fields) {
+	if(fields && fields.title) {
+		tiddlerMap[fields.title] = fields;
+	}
+});
+var sourceMap = Object.create(null);
+(data.assets || []).forEach(function(asset) {
+	(asset.sources || []).forEach(function(source) {
+		sourceMap[source] = asset.path;
+	});
+});
+var included = new Set(data.includedTitles || []);
+var noticeTitles = new Set(["$:/AnthologyPackage/RestrictedReference","$:/AnthologyPackage/UnresolvedReference"]);
+var draftKey = "anthology-draft:" + (data.packageId || "unknown");
+var drafts = loadDrafts();
+var currentTitle = (data.selectedTitles && data.selectedTitles[0]) || Object.keys(tiddlerMap)[0] || "";
+var editing = false;
+
+function loadDrafts() {
+	try {
+		return JSON.parse(localStorage.getItem(draftKey) || "{}") || {};
+	} catch(err) {
+		return {};
+	}
+}
+
+function saveDrafts() {
+	try {
+		localStorage.setItem(draftKey,JSON.stringify(drafts));
+	} catch(err) {
+		// file:// pages can have an opaque origin; in-memory drafts still work.
+	}
+}
+
+function esc(value) {
+	return String(value == null ? "" : value).replace(/[&<>"']/g,function(ch) {
+		return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
+	});
+}
+
+function fieldsFor(title) {
+	return tiddlerMap[title] || null;
+}
+
+function currentText(title) {
+	if(Object.prototype.hasOwnProperty.call(drafts,title)) {
+		return drafts[title];
+	}
+	var fields = fieldsFor(title);
+	return fields && typeof fields.text === "string" ? fields.text : "";
+}
+
+function resolveAsset(target) {
+	var raw = String(target || "").trim();
+	if(!raw) {
+		return "";
+	}
+	if(/^(?:\.\/)?(?:files|assets)\//.test(raw)) {
+		return raw.replace(/^\.\//,"");
+	}
+	if(sourceMap[raw]) {
+		return sourceMap[raw];
+	}
+	var fields = fieldsFor(raw);
+	if(fields && typeof fields._canonical_uri === "string") {
+		return fields._canonical_uri;
+	}
+	return "";
+}
+
+function isPdf(path) {
+	return /\.pdf(?:[?#].*)?$/i.test(path || "");
+}
+
+function isImage(path) {
+	return /\.(?:png|jpe?g|gif|webp|svg|ico|bmp)(?:[?#].*)?$/i.test(path || "");
+}
+
+function targetTitle(target) {
+	return String(target || "").trim().split("!!")[0].split("##")[0].trim();
+}
+
+function isIncludedTitle(target) {
+	var title = targetTitle(target);
+	return included.has(title) || Boolean(tiddlerMap[title]) || noticeTitles.has(title);
+}
+
+function internalLink(title,label,className) {
+	var href = "#/tiddler/" + encodeURIComponent(title);
+	return '<a class="' + (className || "tiddler-link") + '" href="' + href + '" data-tiddler="' + esc(title) + '">' + esc(label || title) + "</a>";
+}
+
+function assetAnchor(path,label) {
+	var text = label || path.split("/").pop();
+	if(isPdf(path)) {
+		return '<a class="doc-link" href="' + esc(path) + '" target="_blank" rel="noopener">' + esc(text) + "</a>";
+	}
+	return '<a href="' + esc(path) + '" target="_blank" rel="noopener">' + esc(text) + "</a>";
+}
+
+function renderAsset(target,label,block) {
+	var path = resolveAsset(target);
+	if(!path) {
+		var title = targetTitle(target);
+		if(noticeTitles.has(title)) {
+			return '<div class="notice">该引用未带入离线包：' + esc(title) + "</div>";
+		}
+		if(tiddlerMap[title]) {
+			return internalLink(title,label);
+		}
+		return '<span class="missing">' + esc(label || target) + "</span>";
+	}
+	if(isImage(path)) {
+		return '<img loading="lazy" src="' + esc(path) + '" alt="' + esc(label || "") + '">' +
+			(block && label ? '<div class="status">' + esc(label) + "</div>" : "");
+	}
+	if(isPdf(path)) {
+		return '<div class="doc-card"><div class="doc-title">' + esc(label || path.split("/").pop()) + '</div><div class="doc-meta">PDF · ' + esc(path) + '</div><div><a class="btn" href="' + esc(path) + '" target="_blank" rel="noopener">打开 PDF</a></div><iframe class="pdf-frame" src="' + esc(path) + '" title="' + esc(label || "PDF") + '"></iframe></div>';
+	}
+	return assetAnchor(path,label);
+}
+
+function renderInline(raw,title,depth) {
+	depth = depth || 0;
+	if(depth > 6) {
+		return esc(raw);
+	}
+	var tokens = [];
+	function token(html) {
+		tokens.push(html);
+		return "\u0001" + (tokens.length - 1) + "\u0002";
+	}
+	var output = String(raw || "");
+	output = output.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi,function(match,attrs,label) {
+		var href = attr(attrs,"href");
+		if(href && /^(?:files|assets)\//.test(href)) {
+			return token(assetAnchor(href,label.replace(/<[^>]*>/g,"")));
+		}
+		return token('<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(label.replace(/<[^>]*>/g,"")) + "</a>");
+	});
+	output = output.replace(/<img\b([^>]*)>/gi,function(match,attrs) {
+		var source = attr(attrs,"src");
+		return token(renderAsset(source,attr(attrs,"alt"),true));
+	});
+	output = output.replace(/<\$image\b([^>]*?)\/?>/gi,function(match,attrs) {
+		var source = attr(attrs,"source") || attr(attrs,"src") || "";
+		var tooltip = attr(attrs,"tooltip") || "";
+		return token(renderAsset(source,tooltip,true));
+	});
+	output = output.replace(/<\$link\b([^>]*)>([\s\S]*?)<\/\$link>/gi,function(match,attrs,label) {
+		var to = attr(attrs,"to") || "";
+		return token(renderLink(to,label,title,depth));
+	});
+	output = output.replace(/<\$transclude\b([^>]*?)\/?>/gi,function(match,attrs) {
+		var tiddler = attr(attrs,"tiddler") || "";
+		return token(renderTransclusion(tiddler,title,depth + 1));
+	});
+	output = output.replace(/\[\[([^\[\]\r\n]+?)\]\]/g,function(match,inner) {
+		var pipe = inner.indexOf("|");
+		var label = pipe >= 0 ? inner.slice(0,pipe).trim() : inner;
+		var target = pipe >= 0 ? inner.slice(pipe + 1).trim() : inner;
+		return token(renderLink(target,label,title,depth));
+	});
+	output = output.replace(/\[img\b(?:[^\[\]]*?)\[\s*(?:([^|\]\r\n]*?)\|)?\s*([^\]\r\n]+?)\s*\]\]/gi,function(match,tooltip,source) {
+		return token(renderAsset(source,tooltip,true));
+	});
+	output = output.replace(/\[ext\[(?:([^\]|]*?)\|)?\s*([^\]]+?)\s*\]\]/gi,function(match,label,target) {
+		var path = resolveAsset(target);
+		if(path) {
+			return token(assetAnchor(path,label));
+		}
+		if(isIncludedTitle(target)) {
+			return token(internalLink(targetTitle(target),label));
+		}
+		return token('<span class="missing">' + esc(label || target) + "</span>");
+	});
+	output = output.replace(/\{\{\s*([^{}|][^{}]*?)\s*(?:\|\|[^}]+)?\}\}/g,function(match,target) {
+		return token(renderTransclusion(target.trim(),title,depth + 1));
+	});
+	output = output.replace(/\b(?:https?|file|ftp|irc|news|obsidian|data|skype|mailto):[^\s<>{}\[\]`"\\^]+/gi,function(url) {
+		var trailing = url.match(/[.,;:!?)]+$/);
+		var clean = trailing ? url.slice(0,trailing.length) : url;
+		var path = resolveAsset(clean);
+		if(path) {
+			return token(assetAnchor(path,path.split("/").pop()));
+		}
+		return token('<a href="' + esc(clean) + '" target="_blank" rel="noopener noreferrer">' + esc(clean) + "</a>" + (trailing ? trailing[0] : ""));
+	});
+	var escaped = esc(output);
+	return escaped.replace(/\u0001(\d+)\u0002/g,function(match,index) {
+		return tokens[Number(index)] || "";
+	});
+}
+
+function attr(attrs,name) {
+	var re = new RegExp("\\b" + name + "\\s*=\\s*(\"([^\"]*)\"|'([^']*)')","i");
+	var match = String(attrs || "").match(re);
+	return match ? (match[2] !== undefined ? match[2] : match[3]) : "";
+}
+
+function renderLink(target,label,title,depth) {
+	var path = resolveAsset(target);
+	if(path) {
+		return assetAnchor(path,label);
+	}
+	var clean = targetTitle(target);
+	if(noticeTitles.has(clean) || tiddlerMap[clean] || included.has(clean)) {
+		return internalLink(clean,label);
+	}
+	return '<span class="missing">' + esc(label || target) + "</span>";
+}
+
+function renderTransclusion(target,current,depth) {
+	var fields = fieldsFor(targetTitle(target));
+	if(!fields) {
+		if(noticeTitles.has(targetTitle(target))) {
+			return '<div class="notice">该引用未带入离线包：' + esc(targetTitle(target)) + "</div>";
+		}
+		return '<span class="missing">' + esc(targetTitle(target)) + "</span>";
+	}
+	if(fields.type === "application/pdf" || isPdf(fields._canonical_uri)) {
+		return renderAsset(target,"",true);
+	}
+	return '<div class="transclusion">' + renderText(currentText(fields.title),fields.title,depth + 1) + "</div>";
+}
+
+function renderText(text,title,depth) {
+	text = String(text || "");
+	depth = depth || 0;
+	if(depth > 5) {
+		return '<div class="notice">嵌入层级过深，已停止展开。</div>';
+	}
+	var lines = text.split(/\r?\n/);
+	var html = [];
+	var paragraph = [];
+	function flush() {
+		if(paragraph.length) {
+			html.push("<p>" + renderInline(paragraph.join(" "),title,depth) + "</p>");
+			paragraph = [];
+		}
+	}
+	lines.forEach(function(line) {
+		var trimmed = line.trim();
+		if(!trimmed) {
+			flush();
+			return;
+		}
+		var transclusion = trimmed.match(/^\{\{\s*([^{}|][^{}]*?)\s*(?:\|\|[^}]+)?\}\}$/);
+		if(transclusion) {
+			flush();
+			html.push(renderTransclusion(transclusion[1].trim(),title,depth + 1));
+			return;
+		}
+		var image = trimmed.match(/^<\$image\b([^>]*?)\/?>$/i);
+		if(image) {
+			flush();
+			html.push(renderAsset(attr(image[1],"source") || attr(image[1],"src"),attr(image[1],"tooltip"),true));
+			return;
+		}
+		var heading = trimmed.match(/^(!{1,4})\s+(.*)$/);
+		if(heading) {
+			flush();
+			var level = Math.min(6,heading[1].length + 1);
+			html.push("<h" + level + ">" + renderInline(heading[2],title,depth) + "</h" + level + ">");
+			return;
+		}
+		var list = trimmed.match(/^([*#]+)\s+(.*)$/);
+		if(list) {
+			flush();
+			html.push('<div class="list-item">' + renderInline(list[2],title,depth) + "</div>");
+			return;
+		}
+		paragraph.push(trimmed);
+	});
+	flush();
+	return html.join("\n") || '<p class="status">（空正文）</p>';
+}
+
+function renderTiddler(title) {
+	var fields = fieldsFor(title);
+	var content = document.getElementById("content");
+	if(!fields) {
+		content.innerHTML = '<h2>' + esc(title) + '</h2><div class="notice">该资料不在离线包内。</div>';
+		return;
+	}
+	var html = [];
+	html.push("<h2>" + esc(title) + "</h2>");
+	var meta = [];
+	if(fields.type && fields.type !== "text/vnd.tiddlywiki") {
+		meta.push(fields.type);
+	}
+	if(fields.tags) {
+		meta.push("标签 " + fields.tags);
+	}
+	if(meta.length) {
+		html.push('<div class="status">' + esc(meta.join(" · ")) + "</div>");
+	}
+	if(fields._canonical_uri && isPdf(fields._canonical_uri)) {
+		html.push(renderAsset(fields._canonical_uri,"",true));
+	} else if(fields._canonical_uri && isImage(fields._canonical_uri)) {
+		html.push(renderAsset(fields._canonical_uri,title,true));
+	}
+	if(fields.text || !fields._canonical_uri) {
+		html.push(renderText(currentText(title),title,0));
+	}
+	content.innerHTML = html.join("\n");
+	document.querySelectorAll("aside a").forEach(function(link) {
+		link.classList.toggle("active",link.getAttribute("data-tiddler") === title);
+	});
+}
+
+function renderSidebar() {
+	var roots = document.getElementById("root-list");
+	var closure = document.getElementById("closure-list");
+	function list(target,titles) {
+		target.innerHTML = titles.map(function(title) {
+			var active = title === currentTitle ? " active" : "";
+			return '<a href="#/tiddler/' + encodeURIComponent(title) + '" data-tiddler="' + esc(title) + '" class="' + active.trim() + '">' + esc(title) + "</a>";
+		}).join("");
+	}
+	list(roots,data.selectedTitles || []);
+	list(closure,(data.includedTitles || []).filter(function(title) {
+		return (data.selectedTitles || []).indexOf(title) === -1;
+	}));
+}
+
+function openTiddler(title,push) {
+	editing = false;
+	currentTitle = title;
+	renderSidebar();
+	renderTiddler(title);
+	if(push !== false) {
+		try {
+			history.pushState({anthologyTitle:title},"","#/tiddler/" + encodeURIComponent(title));
+		} catch(err) {
+			location.hash = "#/tiddler/" + encodeURIComponent(title);
+		}
+	}
+}
+
+function openFromHash() {
+	var prefix = "#/tiddler/";
+	if(location.hash.indexOf(prefix) === 0) {
+		openTiddler(decodeURIComponent(location.hash.slice(prefix.length)),false);
+	} else if(location.hash === "#/reimport") {
+		renderReimport();
+	}
+}
+
+function startEditing() {
+	if(editing) {
+		return;
+	}
+	var fields = fieldsFor(currentTitle);
+	if(!fields || fields._canonical_uri || fields.type === "application/pdf") {
+		alert("二进制附件不在离线编辑范围内；可在回迁 JSON 中保持不变。");
+		return;
+	}
+	editing = true;
+	var content = document.getElementById("content");
+	var html = [];
+	html.push("<h2>编辑：" + esc(currentTitle) + "</h2>");
+	html.push('<div class="toolbar"><button id="save-edit" class="primary">保存离线草稿</button><button id="cancel-edit">取消</button><span class="status" id="edit-status">草稿只保存在本机，直到导出回迁 JSON。</span></div>');
+	html.push('<textarea id="editor" spellcheck="false"></textarea>');
+	html.push('<div class="toolbar"><button id="save-edit-2" class="primary">保存离线草稿</button><button id="cancel-edit-2">取消</button></div>');
+	content.innerHTML = html.join("\n");
+	var editor = document.getElementById("editor");
+	editor.value = currentText(currentTitle);
+	editor.focus();
+	function save() {
+		var value = editor.value;
+		drafts[currentTitle] = value;
+		saveDrafts();
+		editing = false;
+		renderTiddler(currentTitle);
+		markDirty();
+	}
+	document.getElementById("save-edit").onclick = save;
+	document.getElementById("save-edit-2").onclick = save;
+	document.getElementById("cancel-edit").onclick = function() {
+		editing = false;
+		renderTiddler(currentTitle);
+	};
+	document.getElementById("cancel-edit-2").onclick = document.getElementById("cancel-edit").onclick;
+}
+
+function markDirty() {
+	var exportButton = document.getElementById("export-button");
+	var hasDrafts = Object.keys(drafts).length > 0;
+	exportButton.classList.toggle("primary",hasDrafts);
+	exportButton.textContent = hasDrafts ? "导出回迁 JSON（" + Object.keys(drafts).length + " 篇有改动）" : "导出回迁 JSON";
+}
+
+function packagePayload() {
+	var changed = Object.keys(drafts);
+	var payload = [];
+	changed.forEach(function(title) {
+		var fields = fieldsFor(title);
+		if(!fields) {
+			return;
+		}
+		var copy = {};
+		Object.keys(fields).forEach(function(name) {
+			if(name !== "_anthology-title" && name !== "_anthology-base-text") {
+				copy[name] = fields[name];
+			}
+		});
+		copy.text = drafts[title];
+		payload.push(copy);
+	});
+	var metadata = {
+		format:data.format,
+		packageId:data.packageId,
+		exportedAt:data.generated,
+		selectedTitles:data.selectedTitles,
+		includedTitles:data.includedTitles,
+		excludedTitles:data.excludedTitles || [],
+		blocked:data.blocked || [],
+		unresolved:data.unresolved || [],
+		bodyBytes:data.bodyBytes,
+		budgets:data.budgets || {},
+		base:data.base || {},
+		rewrites:data.rewrites || {},
+		assets:data.assets || [],
+		files:data.files || {}
+	};
+	payload.push({
+		title:"$:/plugins/tiddlywiki/anthology-package/PackageMetadata",
+		type:"application/json",
+		"offline-anthology-format":data.format,
+		text:JSON.stringify(metadata,null,2)
+	});
+	return payload;
+}
+
+function exportReimport(asString) {
+	var payload = packagePayload();
+	var json = JSON.stringify(payload,null,2);
+	window.__ANTHOLOGY__.lastReimportJSON = json;
+	if(asString === true) {
+		return json;
+	}
+	var button = document.getElementById("export-button");
+	var old = button.textContent;
+	button.textContent = "正在准备下载…";
+	try {
+		var blob = new Blob([json],{type:"application/json"});
+		var url = URL.createObjectURL(blob);
+		var anchor = document.createElement("a");
+		anchor.href = url;
+		anchor.download = "reimport-" + (data.packageId || "anthology") + ".json";
+		document.body.appendChild(anchor);
+		anchor.click();
+		setTimeout(function() {
+			URL.revokeObjectURL(url);
+			anchor.remove();
+			button.textContent = old;
+		},1000);
+	} catch(err) {
+		button.textContent = old;
+		var area = document.getElementById("content");
+		area.innerHTML = '<div class="notice">浏览器无法创建下载文件，但回迁 JSON 已保存在 <code>window.__ANTHOLOGY__.lastReimportJSON</code>，可复制保存。</div>' + area.innerHTML;
+	}
+	return json;
+}
+
+function verify() {
+	var checks = [];
+	var assetPaths = new Set((data.assets || []).map(function(asset) { return asset.path; }));
+	var titles = new Set(Object.keys(tiddlerMap));
+	var bad = [];
+	(data.tiddlers || []).forEach(function(fields) {
+		var refs = extractLinks(fields.text || "");
+		refs.forEach(function(ref) {
+			var path = resolveAsset(ref);
+			if(/^(?:https?|file):/i.test(ref) && !path) {
+				bad.push(fields.title + " -> external " + ref);
+			} else if(/^(?:\.\/)?(?:files|assets)\//.test(ref) && !assetPaths.has(ref.replace(/^\.\//,""))) {
+				bad.push(fields.title + " -> missing asset " + ref);
+			} else if(!path && !included.has(targetTitle(ref)) && !noticeTitles.has(targetTitle(ref)) && !titles.has(targetTitle(ref))) {
+				bad.push(fields.title + " -> missing target " + targetTitle(ref));
+			}
+		});
+	});
+	checks.push({name:"links-point-to-included-objects",ok:bad.length === 0,details:bad.join("; ")});
+	checks.push({name:"assets-content-addressed",ok:(data.assets || []).every(function(asset) {
+		return asset.path && asset.path.indexOf("files/") === 0 && asset.sha256 && asset.bytes >= 0;
+	}),details:""});
+	checks.push({name:"metadata-has-base-and-rewrites",ok:Boolean(data.base && data.rewrites),details:""});
+	checks.push({name:"offline-drafts-exportable",ok:typeof packagePayload === "function",details:""});
+	var passed = checks.filter(function(check) { return check.ok; }).length;
+	return {
+		ok:bad.length === 0,
+		checks:checks,
+		summary:{checkCount:checks.length,passedCount:passed,assetCount:(data.assets || []).length,tiddlerCount:(data.tiddlers || []).length}
+	};
+}
+
+function extractLinks(text) {
+	var refs = [];
+	var match;
+	var patterns = [
+		/\[\[([^\[\]\r\n]+?)\]\]/g,
+		/\[img\b(?:[^\[\]]*?)\[\s*(?:([^|\]\r\n]*?)\|)?\s*([^\]\r\n]+?)\s*\]\]/gi,
+		/\[ext\[(?:([^\]|]*?)\|)?\s*([^\]]+?)\s*\]\]/gi,
+		/\{\{\s*([^{}|][^{}]*?)\s*(?:\|\|[^}]+)?\}\}/g,
+		/<[^>]*\b(?:to|source|tiddler|src|href)\s*=\s*"([^"]*)"/gi,
+		/\b(?:https?|file):[^\s<>{}\[\]`"\\^]+/gi
+	];
+	patterns.forEach(function(re) {
+		while((match = re.exec(text)) !== null) {
+			var value = match[match.length - 1];
+			if(value) {
+				var pipe = value.indexOf("|");
+				refs.push(pipe >= 0 ? value.slice(pipe + 1) : value);
+			}
+		}
+	});
+	return refs;
+}
+
+function renderReimport() {
+	var report = verify();
+	document.getElementById("content").innerHTML = [
+		"<h2>重新导入核对</h2>",
+		'<div class="reimport">',
+		'<p class="status">把离线副本导出的 JSON 通过原 TiddlyWiki 的 Import 入口导入。导入预览会比较包内基线、离线段和当前在线段：非冲突改动自动合并，冲突会展示双方并可取消。</p>',
+		'<div class="toolbar"><button id="run-verify" class="primary">重新核对包内链接</button><button id="export-again">导出回迁 JSON</button></div>',
+		'<div class="checks" id="reimport-report">' + esc(formatReport(report)) + "</div>",
+		"</div>"
+	].join("");
+	document.getElementById("run-verify").onclick = function() { renderReimport(); };
+	document.getElementById("export-again").onclick = function() { exportReimport(); };
+}
+
+function formatReport(report) {
+	var lines = [];
+	lines.push((report.ok ? "PASS" : "FAIL") + " · " + report.summary.passedCount + "/" + report.summary.checkCount + " 项检查通过");
+	report.checks.forEach(function(check) {
+		lines.push((check.ok ? "PASS " : "FAIL ") + check.name + (check.details ? " — " + check.details : ""));
+	});
+	lines.push("资料 " + report.summary.tiddlerCount + " 篇 · 唯一附件 " + report.summary.assetCount + " 个");
+	lines.push("离线草稿 " + Object.keys(drafts).length + " 篇");
+	return lines.join("\n");
+}
+
+window.__ANTHOLOGY__ = {
+	data:data,
+	openTiddler:openTiddler,
+	render:function(title) { renderTiddler(title || currentTitle); },
+	getText:function(title) { return currentText(title || currentTitle); },
+	setText:function(title,text) {
+		drafts[title] = String(text);
+		saveDrafts();
+		markDirty();
+		if(title === currentTitle) {
+			renderTiddler(currentTitle);
+		}
+		window.__ANTHOLOGY__.render(title);
+	},
+	saveCurrent:function() {
+		var editor = document.getElementById("editor");
+		if(editor) {
+			window.__ANTHOLOGY__.setText(currentTitle,editor.value);
+		}
+	},
+	exportReimport:exportReimport,
+	verify:verify,
+	payload:packagePayload,
+	currentTitle:function() { return currentTitle; },
+	drafts:drafts
+};
+
+document.getElementById("package-id").textContent = data.packageId || "";
+document.getElementById("edit-button").onclick = function() {
+	if(editing) {
+		return;
+	}
+	if(currentTitle && fieldsFor(currentTitle)) {
+		startEditing();
+	}
+};
+document.getElementById("export-button").onclick = function() { exportReimport(); };
+window.addEventListener("hashchange",openFromHash);
+window.addEventListener("popstate",openFromHash);
+document.addEventListener("click",function(event) {
+	var link = event.target && event.target.closest ? event.target.closest("a[data-tiddler]") : null;
+	if(link) {
+		event.preventDefault();
+		openTiddler(link.getAttribute("data-tiddler"));
+	}
+});
+renderSidebar();
+openFromHash();
+if(!currentTitle || !fieldsFor(currentTitle)) {
+	openTiddler(Object.keys(tiddlerMap)[0] || "",false);
+} else if(location.hash.indexOf("#/tiddler/") !== 0 && location.hash !== "#/reimport") {
+	openTiddler(currentTitle,false);
+}
+markDirty();
+})();

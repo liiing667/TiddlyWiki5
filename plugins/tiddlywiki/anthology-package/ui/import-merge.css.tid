@@ -1,0 +1,80 @@
+title: $:/plugins/tiddlywiki/anthology-package/ui/import-merge.css
+tags: $:/tags/Stylesheet
+type: text/css
+
+.tc-anthology-summary {
+	border: 1px solid #c7d2fe;
+	background: rgba(37,99,235,.06);
+	border-radius: 8px;
+	padding: 10px 12px;
+	margin: 10px 0;
+}
+
+.tc-anthology-stale {
+	border: 1px solid #f59e0b;
+	background: rgba(245,158,11,.12);
+	border-radius: 8px;
+	padding: 12px 14px;
+	margin: 12px 0;
+}
+
+.tc-anthology-stale-title {
+	font-weight: 700;
+	color: #b45309;
+	margin-bottom: 6px;
+}
+
+.tc-anthology-conflict {
+	border: 1px solid #fca5a5;
+	border-radius: 8px;
+	padding: 12px;
+	margin: 12px 0;
+}
+
+.tc-anthology-conflict-title {
+	font-weight: 700;
+	margin-bottom: 8px;
+}
+
+.tc-anthology-muted {
+	color: #667085;
+	font-weight: 400;
+	font-size: .9em;
+}
+
+.tc-anthology-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.tc-anthology-label {
+	font-size: .8em;
+	font-weight: 600;
+	color: #667085;
+	margin-bottom: 4px;
+}
+
+.tc-anthology-pane {
+	max-height: 18em;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+	background: rgba(127,127,127,.08);
+	border-radius: 6px;
+	padding: 8px;
+	margin: 0;
+	font-size: .9em;
+}
+
+.tc-anthology-choice {
+	margin-top: 8px;
+}
+
+.tc-anthology-danger {
+	color: #b91c1c;
+}
+
+@media (max-width: 760px) {
+	.tc-anthology-grid { grid-template-columns: 1fr; }
+}

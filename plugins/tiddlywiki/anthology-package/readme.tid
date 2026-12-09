@@ -1,0 +1,85 @@
+title: $:/plugins/tiddlywiki/anthology-package/readme
+type: text/vnd.tiddlywiki
+
+! 离线可编辑选集 / Portable Anthology Package
+
+普通单篇 JSON 导出只带走被选中的根笔记。这个插件把选中资料的实际引用闭包一起带走，并把正文、图片、PDF、附件和跳转整理成一个可以断网阅读、编辑再回迁的选集。
+
+!! 特性
+
+* 从选中的根资料开始，按实际引用遍历链接、嵌入、图片、`[ext[...]]`、`<$link>`、`<$image>`、`<$transclude>` 和资源字段。
+* 使用访问集合遍历，循环引用只收录一次。
+* 附件按 SHA-256 内容寻址，相同二进制在 `files/` 中只保存一份。
+* 私密笔记、带 `draft.of` 的草稿、凭据字段和敏感标题在引用边界停止，不进入正文、附件或 JSON。
+* `tiddlers.json` 可直接从 TiddlyWiki 的 Import 入口重新导入；元数据 tiddler 只用于三方合并，不会写入知识库。
+* `index.html` 是零依赖离线阅读器：文字、图片、PDF、内部跳转、转写和编辑都在本包内完成。
+* 离线编辑后可导出 `reimport-*.json`；在原知识库的 Import 预览中按基线、在线、离线三方合并。
+* 非冲突字段自动合并；正文不同位置的编辑使用 diff-match-patch 自动合并；同一位置的不同修改显示双方并允许取消。
+* 预览记录在线修订指纹。预览后在线稿再变化时，应用会中止并标为“需要重新审阅”，不会复用旧选择覆盖。
+* 预算：正文总量、每个成品大小和导出额外内存都可配置并在导出时强制检查。
+
+!! 命令行
+
+在仓库中直接运行：
+
+```
+node tiddlywiki.js path/to/wiki +plugins/tiddlywiki/anthology-package \
+  --export-anthology \
+  title="资料甲,资料乙" \
+  out="/path/to/anthology"
+```
+
+如果插件已经列在 `tiddlywiki.info` 的 `plugins` 中，可以省略 `+plugins/...`。
+
+`--export-reading-package` 是兼容旧命令名的别名。
+
+参数：
+
+|!参数 |!说明 |
+|`title` / `titles` / `roots` / `selection` |逗号分隔的根资料标题 |
+|`filter` |额外的根选择过滤器，例如 `[tag[选集]]` |
+|`out` |输出目录 |
+|`format` |`both`（默认）、`json` 或 `html` |
+|`resume` |`yes`（默认）时对 HTTP Range 和本地 `.part` 续传 |
+|`maxBodyBytes` |选集正文上限，默认 1 MiB |
+|`maxProductBytes` |每个成品上限，默认 96 MiB |
+|`maxMemoryBytes` |导出额外内存上限，默认 96 MiB |
+
+!! 成品布局
+
+```
+anthology/
+  index.html              # HTML 成品入口
+  tiddlers.json           # JSON 成品，可直接 Import
+  manifest.json           # 审计、预算、哈希、内存峰值
+  README.md
+  files/                  # 内容寻址的唯一附件
+  json/                   # JSON 成品视图（files 为共享目录链接）
+  html/                   # HTML 成品视图（files 为共享目录链接）
+```
+
+`json/` 与 `html/` 各自衡量大小；它们与顶层共享同一个 `files/` 内容寻址目录。
+
+!! 回迁流程
+
+# 打开离线 `index.html`，编辑资料并点击“导出回迁 JSON”。
+# 在原 TiddlyWiki 中通过普通 Import 入口导入该 JSON。
+# 预览会显示：自动合并数量、冲突数量、无变化数量。
+# 冲突卡片同时展示基线、在线当前和离线回迁三份正文；默认保留在线版本，可逐篇切换或取消导入。
+# 确认后只写入这次预览涉及的选集资料；未入包的资料不会被触碰。
+# 如果预览之后在线稿又变化，应用会被拦截；点击“重新审阅当前在线稿”，用当前在线内容重新生成预览，再确认。
+
+!! 预算核对
+
+导出结束时 `manifest.json` 记录：
+
+* `bodyBytes`：选中根和完整引用闭包的非二进制正文 UTF-8 字节总量；
+* `assets` / `files.uniqueAssetBytes`：唯一附件数与总字节；
+* `products.json.bytes` / `products.html.bytes`：两个成品各自大小；
+* `memory.peakBytes`：导出阶段在 Wiki 加载之后的额外堆 + external + ArrayBuffer 峰值。
+
+超过预算时命令失败，不会静默生成超限成品。
+
+!! 隐私
+
+被排除对象的标题只出现在 `manifest.json` 的审计原因中，便于核对“为什么没有带入”，不会出现在 `tiddlers.json` 正文、HTML 阅读页或 `files/` 中。凭据字段直接删除，正文中的 token / Bearer / 私钥样式会脱敏。

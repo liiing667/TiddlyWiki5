@@ -38,6 +38,7 @@ NavigatorWidget.prototype.render = function(parent,nextSibling) {
 		{type: "tm-new-tiddler", handler: "handleNewTiddlerEvent"},
 		{type: "tm-import-tiddlers", handler: "handleImportTiddlersEvent"},
 		{type: "tm-perform-import", handler: "handlePerformImportEvent"},
+		{type: "tm-anthology-reevaluate", handler: "handleAnthologyReevaluateEvent"},
 		{type: "tm-fold-tiddler", handler: "handleFoldTiddlerEvent"},
 		{type: "tm-fold-other-tiddlers", handler: "handleFoldOtherTiddlersEvent"},
 		{type: "tm-fold-all-tiddlers", handler: "handleFoldAllTiddlersEvent"},
@@ -524,6 +525,22 @@ NavigatorWidget.prototype.handleImportTiddlersEvent = function(event) {
 			importData.tiddlers[title] = tiddlerFields;
 		}
 	});
+	// Give plugins a chance to annotate the import preview before the
+	// upgrader stage. The anthology plugin uses this to build a three-way
+	// merge plan, hide its package metadata tiddler and remember the online
+	// revision that was reviewed.
+	var importContext = {
+		wiki: this.wiki,
+		importTitle: importTitle,
+		importData: importData,
+		tiddlers: tiddlers,
+		incomingTiddlers: incomingTiddlers,
+		newFields: newFields
+	};
+	importContext = $tw.hooks.invokeHook("th-importing-tiddlers",importContext) || importContext;
+	importData = importContext.importData || importData;
+	incomingTiddlers = importContext.incomingTiddlers || incomingTiddlers;
+	newFields = importContext.newFields || newFields;
 	// Give the active upgrader modules a chance to process the incoming tiddlers
 	var messages = this.wiki.invokeUpgraders(incomingTiddlers,importData.tiddlers);
 	// Deselect any disabled, but _not_ suppressed tiddlers
@@ -562,6 +579,41 @@ NavigatorWidget.prototype.handleImportTiddlersEvent = function(event) {
 	return false;
 };
 
+/*
+Re-run an anthology re-import preview from the payload kept on $:/Import.
+This is used after the preview has gone stale because an online tiddler
+changed; no old selection is reused.
+*/
+NavigatorWidget.prototype.handleAnthologyReevaluateEvent = function(event) {
+	var importTitle = event.param;
+	var importTiddler = this.wiki.getTiddler(importTitle);
+	if(!importTiddler) {
+		return false;
+	}
+	var payload = importTiddler.fields["offline-original-payload"];
+	if(!payload) {
+		return false;
+	}
+	// Start from a clean $:/Import record so a stale preview cannot leak old
+	// conflict choices or old payload entries into the new review.
+	this.wiki.addTiddler(new $tw.Tiddler({
+		title: importTitle,
+		type: "application/json",
+		"plugin-type": "import",
+		status: "pending",
+		text: "{}"
+	}));
+	this.handleImportTiddlersEvent({
+		param: payload,
+		paramObject: {
+			importTitle: importTitle,
+			autoOpenOnImport: "no"
+		},
+		autoOpenOnImport: "no"
+	});
+	return false;
+};
+
 //
 NavigatorWidget.prototype.handlePerformImportEvent = function(event) {
 	var self = this,
@@ -571,7 +623,22 @@ NavigatorWidget.prototype.handlePerformImportEvent = function(event) {
 	importReport.push($tw.language.getString("Import/Imported/Hint") + "\n");
 	// If you need to modify the import tiddler payload then consider th-importing-tiddler instead
 	importTiddler = $tw.hooks.invokeHook("th-before-importing",importTiddler);
-	importData = this.wiki.getTiddlerDataCached(event.param,{tiddlers: {}}),
+	importData = this.wiki.getTiddlerDataCached(event.param,{tiddlers: {}});
+	var performContext = {
+		wiki: this.wiki,
+		importTitle: event.param,
+		importTiddler: importTiddler,
+		importData: importData,
+		importReport: importReport
+	};
+	performContext = $tw.hooks.invokeHook("th-performing-import",performContext) || performContext;
+	importTiddler = performContext.importTiddler || importTiddler;
+	importData = performContext.importData || importData;
+	importReport = performContext.importReport || importReport;
+	if(performContext.cancelled) {
+		this.addToHistory([event.param]);
+		return false;
+	}
 	$tw.utils.each(importData.tiddlers,function(tiddlerFields) {
 		var title = tiddlerFields.title;
 		if(title && importTiddler && importTiddler.fields["selection-" + title] !== "unchecked") {
